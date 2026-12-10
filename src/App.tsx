@@ -52,7 +52,7 @@ export default function App() {
   }, []);
 
   const muat = useCallback(async () => {
-    const q = (t: string, o?: string, asc = false) => {
+    const q = (t: string, o?: string, asc = true) => {
       let r = supabase.from(t).select("*");
       if (o) r = r.order(o, { ascending: asc });
       return r;
@@ -61,7 +61,7 @@ export default function App() {
     if (!uid) return;
     const [p, target, kampanye, ig, kompetitor, followers, lead, keputusan, harga] = await Promise.all([
       supabase.from("profiles").select("peran").eq("id", uid).maybeSingle(),
-      q("ceo_target", "bulan"), q("meta_kampanye_snapshot", "biaya"), q("ig_postingan", "tanggal"),
+      q("ceo_target", "bulan"), q("meta_kampanye_snapshot", "biaya", false), q("ig_postingan", "tanggal"),
       q("kompetitor", "prioritas", true), q("follower_log", "tanggal"), q("sumber_lead", "tanggal"),
       q("ceo_keputusan", "tanggal"), q("harga_kompetitor", "tanggal_cek"),
     ]);
@@ -84,6 +84,7 @@ export default function App() {
   if (!session) return <Login />;
 
   const t = d.target.find(x => x.bulan === bulanIni()) ?? d.target[d.target.length - 1];
+  const labelBulan = t ? new Date(t.bulan).toLocaleDateString("id-ID", { month: "long", year: "numeric" }) : "";
   const targetOrder = t?.target_order ?? 100;
   const aktual = t?.order_aktual ?? 0;
   const totalBiaya = d.kampanye.reduce((a, k) => a + Number(k.biaya), 0);
@@ -120,7 +121,7 @@ export default function App() {
         <span className="badge">{new Date().toLocaleDateString("id-ID", { month: "long", year: "numeric" }).toUpperCase()}</span>
         <h1>Halo, <span>CEO.</span></h1>
         <div className="grid g4">
-          <div className="tile"><small>Order bulan ini</small><div className="big">{aktual}</div>
+          <div className="tile"><small>Order {labelBulan || "bulan ini"}</small><div className="big">{aktual}</div>
             <div className="sub">target {targetOrder} / bulan</div>
             <div className="bar"><i style={{ width: Math.min(100, (aktual / targetOrder) * 100) + "%" }} /></div></div>
           <div className="tile"><small>Biaya per lead</small><div className="big">{rp(cpl)}</div>
@@ -128,8 +129,16 @@ export default function App() {
           <div className="tile"><small>Followers (terakhir dicatat)</small><div className="big">{num(folTotal)}</div>
             <div className="sub">target 50.000</div>
             <div className="bar"><i style={{ width: Math.min(100, ((folTotal ?? 0) / 50000) * 100) + "%" }} /></div></div>
-          <div className="tile"><small>Omzet bulan ini</small><div className="big">{rp(t?.omzet_aktual)}</div><div className="sub">target Rp100.000.000</div></div>
+          <div className="tile"><small>Omzet {labelBulan || "bulan ini"}</small><div className="big">{rp(t?.omzet_aktual)}</div><div className="sub">target Rp100.000.000</div></div>
         </div>
+        {peran === "ceo" && (
+          <div className="tile" style={{ marginTop: 14 }}>
+            <small>Catat order bulanan</small>
+            <Form onSubmit={async v => {
+              const { error } = await supabase.from("ceo_target").upsert({ bulan: v.bulan, target_order: 100, order_aktual: Number(v.order), omzet_aktual: v.omzet ? Number(v.omzet) : null });
+              setPesan(error ? "Gagal menyimpan: " + error.message : "Tersimpan."); if (!error) muat();
+            }} fields={[{ n: "bulan", type: "date", def: bulanIni() }, { n: "order", type: "number", p: "Jumlah order" }, { n: "omzet", type: "number", p: "Omzet Rp (opsional)", opt: true }]} />
+          </div>)}
         <h2>Konten</h2><p className="sec">Rata-rata like per tipe postingan.</p>
         <div className="tile">
           {[["Edukasi", rEdu], ["Promo", rPromo], ["Internal", rInt]].map(([n, v]) => (
