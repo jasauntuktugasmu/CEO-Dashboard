@@ -225,3 +225,9 @@ main>*:not(.maskot){position:relative;z-index:1}
 .duo .isi{gap:2px}.duo .isi i{flex:1}.duo .isi i.b2{background:var(--acc)}
 .leg2{display:flex;gap:16px;font-size:11px;color:var(--mut);text-transform:uppercase;margin-top:10px}
 .leg2 i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}
+
+.sumber b{display:block;text-transform:uppercase;font-weight:500;font-size:14px;margin-bottom:6px}
+.sumber .sub{margin-bottom:6px}
+.pill.garis{border:1px solid var(--acc);color:var(--acc);margin-top:8px}
+.pill.garis:hover{background:var(--acc);color:var(--invtx)}
+.pill:disabled{opacity:.5;cursor:wait}

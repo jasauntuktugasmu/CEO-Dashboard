@@ -10,8 +10,8 @@ import { Hitung, useReveal, Kursor, Progres, Marquee, Pecah } from "./motion";
 
 const Maskot3D = lazy(() => import("./Maskot3D"));
 
-type Data = Record<"target" | "kampanye" | "ig" | "kompetitor" | "followers" | "lead" | "keputusan" | "harga" | "catatan" | "riset" | "crm" | "keu", Row[]>;
-const kosong: Data = { target: [], kampanye: [], ig: [], kompetitor: [], followers: [], lead: [], keputusan: [], harga: [], catatan: [], riset: [], crm: [], keu: [] };
+type Data = Record<"target" | "kampanye" | "ig" | "kompetitor" | "followers" | "lead" | "keputusan" | "harga" | "catatan" | "riset" | "crm" | "keu" | "kanal" | "sinkron", Row[]>;
+const kosong: Data = { target: [], kampanye: [], ig: [], kompetitor: [], followers: [], lead: [], keputusan: [], harga: [], catatan: [], riset: [], crm: [], keu: [], kanal: [], sinkron: [] };
 const BLN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 const labelBulan = (iso: string, thn = false) => BLN[Number(iso.slice(5, 7)) - 1] + (thn ? " " + iso.slice(2, 4) : "");
 
@@ -102,13 +102,33 @@ export default function App() {
       q("kompetitor", "prioritas"), q("follower_log", "tanggal"), q("sumber_lead", "tanggal", false),
       q("ceo_keputusan", "tanggal", false), q("harga_kompetitor", "tanggal_cek", false),
       q("catatan_ceo", "dibuat_pada", false), q("riset_log", "id", false),
-      q("crm_harian", "tanggal"), q("keuangan_bulanan", "bulan"),
+      q("crm_harian", "tanggal"), q("keuangan_bulanan", "bulan"), q("crm_order_sumber", "bulan"), q("sinkron_log", "sumber"),
     ]);
     setPeran(p.data?.peran ?? null);
     const k = Object.keys(kosong) as (keyof Data)[];
     setD(Object.fromEntries(k.map((key, i) => [key, r[i].data ?? []])) as Data);
   }, [session]);
   useEffect(() => { muat(); }, [muat]);
+
+  // Tarik data CRM & Sosmed Hub (Firebase) — otomatis kalau sebelumnya sudah pernah login Google.
+  const [sinkronJalan, setSinkronJalan] = useState("");
+  const sinkron = useCallback(async (apa: "crm" | "sosmed", otomatis = false) => {
+    setSinkronJalan(apa);
+    try {
+      const m = await import("./sinkron");
+      const hasil = await (apa === "crm" ? m.sinkronCRM(otomatis) : m.sinkronSosmed(otomatis));
+      localStorage.setItem("sinkron-" + apa, "1");
+      if (!otomatis) setPesan(hasil);
+      await muat();
+    } catch (e: any) {
+      if (!otomatis) setPesan("Gagal: " + e.message);
+    } finally { setSinkronJalan(""); }
+  }, [muat]);
+  useEffect(() => {
+    if (!session || peran !== "ceo") return;
+    if (localStorage.getItem("sinkron-crm")) sinkron("crm", true);
+    if (localStorage.getItem("sinkron-sosmed")) sinkron("sosmed", true);
+  }, [session, peran, sinkron]);
 
   const bln = useMemo(() => bulanan(d.target, d.crm, d.keu), [d.target, d.crm, d.keu]);
   const targetGabung = useMemo(() => bln.filter(b => b.order != null || b.omzet != null).map(b => ({
@@ -120,7 +140,7 @@ export default function App() {
   const c = useMemo(() => ringkasKonten(d.ig), [d.ig]);
   const f = useMemo(() => ringkasFollowers(d.followers), [d.followers]);
   const l = useMemo(() => ringkasLead(d.lead), [d.lead]);
-  const sinyal = useMemo(() => buatSinyal(o, k, c, l, f, bln), [o, k, c, l, f, bln]);
+  const sinyal = useMemo(() => buatSinyal(o, k, c, l, f, bln).filter(x => !(d.kanal.length && x.judul.startsWith("Kanal asal lead"))), [o, k, c, l, f, bln, d.kanal]);
   useReveal(tab + bulanPilih, d);
 
   async function tulis(tabel: string, baris: Row, upsert = false) {
@@ -202,7 +222,8 @@ export default function App() {
             <small>Omzet {namaBulan(bulanPilih)}</small>
             <div className="big"><Hitung nilai={pilih?.omzet} format={rpSingkat} /></div>
             <div className="sub">{pilih?.omzet == null ? "belum ada rekap keuangan" : `${pct(beda(pilih.omzet, sblm?.omzet), 0)} vs ${sblm ? labelBulan(sblm.bulan) : "—"} · target Rp100 jt`}</div>
-            {pilih?.laba != null && <div className="sub">laba {rpSingkat(pilih.laba)} · margin {Math.round((pilih.margin ?? 0) * 100)}%</div>}
+            {pilih?.laba != null && <div className="sub">{pilih.adaBeban ? "laba" : "sisa setelah fee"} {rpSingkat(pilih.laba)} · {Math.round((pilih.margin ?? 0) * 100)}%</div>}
+            {!!pilih?.piutang && <div className="sub warn">piutang {rpSingkat(pilih.piutang)} · {pilih.belumLunas} order belum lunas</div>}
             <div className="bar"><i style={{ width: Math.min(100, ((pilih?.omzet ?? 0) / 1e8) * 100) + "%" }} /></div>
           </div>
           <div className="tile">
@@ -228,6 +249,17 @@ export default function App() {
           </div>
         </div>
 
+        {!!pilih?.rincian.length && (
+          <div className="grid g2" style={{ marginTop: 14 }}>
+            <div className="tile"><small>Omzet per layanan · {namaBulan(bulanPilih)}</small>
+              <Batang data={pilih.rincian.slice(0, 8).map(r => ({ label: r.label, nilai: r.nilai, catatan: `${r.order}×` }))} format={rpSingkat} />
+            </div>
+            <div className="tile"><small>Order per layanan</small>
+              <Donat data={[...pilih.rincian].sort((a, b) => b.order - a.order).slice(0, 6).map(r => ({ label: r.label, nilai: r.order }))} format={n => n + " order"} />
+              <p className="sub" style={{ marginTop: 10 }}>Rata-rata nilai order {rp(pilih.omzet && pilih.order ? Math.round(pilih.omzet / pilih.order) : null)}</p>
+            </div>
+          </div>)}
+
         <div className="grid g2" style={{ marginTop: 14 }}>
           <div className="tile">
             <small>Sinyal untuk diputuskan</small>
@@ -248,6 +280,27 @@ export default function App() {
             </>)}
           </div>
         </div>
+
+        {isCeo && (
+          <div className="tile sumber" style={{ marginTop: 14 }}>
+            <small>Sumber data</small>
+            <div className="grid g3" style={{ marginTop: 14 }}>
+              {[
+                { k: "rekap", nama: "Rekap keuangan", ket: "rekap.pembimbingmu.com · order, omzet, fee, piutang", oto: true },
+                { k: "crm", nama: "CRM Ananta", ket: "anantaacademycrm · order per sumber lead & paket", oto: false },
+                { k: "sosmed", nama: "Sosmed Hub", ket: "sosmedpembimbingmu · followers & konten", oto: false },
+              ].map(x => {
+                const log = d.sinkron.find(y => y.sumber === x.k);
+                const kapan = x.k === "rekap" ? d.keu.map(y => y.diperbarui).sort().slice(-1)[0] : log?.terakhir;
+                return <div key={x.k}><b>{x.nama}</b><p className="sub">{x.ket}</p>
+                  <p className="sub">{kapan ? `terakhir ${tglPendek(kapan)}${log?.jumlah ? ` · ${log.jumlah} data` : ""}` : "belum pernah ditarik"}</p>
+                  {x.oto ? <p className="sub">ditarik oleh Claude · minta "tarik ulang rekap"</p> :
+                    <button className="pill garis" disabled={!!sinkronJalan} onClick={() => sinkron(x.k as "crm" | "sosmed")}>
+                      {sinkronJalan === x.k ? "Menarik..." : kapan ? "Tarik ulang" : "Hubungkan (login Google)"}</button>}
+                </div>;
+              })}
+            </div>
+          </div>)}
 
         {isCeo && (
           <div className="tile" style={{ marginTop: 14 }}>
@@ -360,7 +413,19 @@ export default function App() {
           </div>
         </>) : <Kosong>Belum ada data CRM untuk {namaBulan(bulanPilih)}. Rekap admin tersedia mulai September 2026.</Kosong>}
 
-        <h2>Kanal asal lead</h2><p className="sec">CRM belum mencatat kanal. Isi di sini (atau tambahkan kolom sumber di rekap admin) untuk membuktikan TikTok/IG/iklan mana yang menghasilkan order.</p>
+        <h2>Order per kanal</h2>
+        <p className="sec">Dari CRM Ananta (sumber lead tiap order) · {namaBulan(bulanPilih)}</p>
+        {(() => {
+          const xs = d.kanal.filter(x => x.bulan === bulanPilih);
+          if (!xs.length) return <Kosong>{d.kanal.length ? `Tidak ada order CRM di ${namaBulan(bulanPilih)}.` : "Belum terhubung. Klik \"Hubungkan\" di kartu Sumber data (tab Ringkasan) untuk menarik sumber lead dari CRM Ananta."}</Kosong>;
+          const jum = (key: string) => Object.entries(xs.reduce((a: Record<string, number>, x) => ({ ...a, [x[key]]: (a[x[key]] ?? 0) + x.jumlah }), {})).map(([label, nilai]) => ({ label, nilai: nilai as number })).sort((a, b) => b.nilai - a.nilai);
+          return <div className="grid g2">
+            <div className="tile"><small>Order per sumber lead</small><Batang data={jum("sumber")} format={n => n + " order"} /></div>
+            <div className="tile"><small>Paket yang dibeli</small><Donat data={jum("paket").slice(0, 6)} format={n => n + " order"} /></div>
+          </div>;
+        })()}
+
+        <h2>Catat manual</h2><p className="sec">Untuk lead di luar CRM Ananta (mis. Pembimbingmu), catat kanal asalnya di sini.</p>
         <div className="grid g2">
           <div className="tile"><small>Lead per sumber</small>
             {l.total ? <Batang data={l.sumber.map(s => ({ label: s.label, nilai: s.lead, catatan: `closing ${Math.round(s.rasio * 100)}%` }))} format={num} />
