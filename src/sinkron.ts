@@ -1,7 +1,8 @@
-// Menarik data dari aplikasi AI Studio (Firebase) lewat login Google milik CEO sendiri.
+// Menarik data dari aplikasi AI Studio (Firebase) lewat akun (email + password) yang CEO buat di Firebase aplikasinya.
+// Password hanya dikirim ke Firebase; yang disimpan browser hanya sesi login Firebase.
 // Konfigurasi web Firebase ini publik (sama seperti yang dimuat aplikasi aslinya); aksesnya tetap dijaga aturan Firestore.
 import { initializeApp, getApps, type FirebaseApp } from "firebase/app";
-import { getAuth, GoogleAuthProvider, signInWithPopup } from "firebase/auth";
+import { getAuth, signInWithEmailAndPassword, signOut } from "firebase/auth";
 import { getFirestore, collection, getDocs } from "firebase/firestore";
 import { supabase } from "./supabase";
 
@@ -21,29 +22,35 @@ const AKUN: Record<string, { akun: string; platform: string }> = {
   "tt-yaya": { akun: "yayaputra", platform: "tiktok" },
 };
 
-async function masuk(nama: string, c: typeof CRM, otomatis: boolean) {
+export type Kred = { email: string; sandi: string };
+
+async function masuk(nama: string, c: typeof CRM, otomatis: boolean, kred?: Kred) {
   const app: FirebaseApp = getApps().find(a => a.name === nama) ?? initializeApp({ apiKey: c.apiKey, authDomain: c.authDomain, projectId: c.projectId, appId: c.appId }, nama);
   const auth = getAuth(app);
   await auth.authStateReady();
-  if (!auth.currentUser) {
-    if (otomatis) throw new Error("belum-login");
-    await signInWithPopup(auth, new GoogleAuthProvider());
+  if (kred) {
+    if (auth.currentUser) await signOut(auth);
+    await signInWithEmailAndPassword(auth, kred.email.trim(), kred.sandi);
+  } else if (!auth.currentUser) {
+    throw new Error(otomatis ? "belum-login" : "perlu-login");
   }
   return getFirestore(app, c.db);
 }
 
 function pesanError(e: any) {
   const k = String(e?.code || e?.message || e);
-  if (k.includes("unauthorized-domain")) return "Domain dashboard belum diizinkan di Firebase (Authentication → Settings → Authorized domains → tambah jasauntuktugasmu.github.io).";
-  if (k.includes("permission-denied") || k.includes("insufficient")) return "Akun Google ini tidak punya izin baca di aplikasi itu. Masuk pakai akun yang sama dengan yang dipakai di aplikasinya.";
-  if (k.includes("popup")) return "Jendela login tertutup/terblokir. Izinkan pop-up lalu coba lagi.";
+  if (k.includes("invalid-credential") || k.includes("wrong-password") || k.includes("user-not-found") || k.includes("invalid-email")) return "Email atau password salah. Pakai akun yang sama dengan untuk login di aplikasinya.";
+  if (k.includes("too-many-requests")) return "Terlalu banyak percobaan. Tunggu beberapa menit lalu coba lagi.";
+  if (k.includes("operation-not-allowed")) return "Login email/password belum aktif di Firebase aplikasi itu.";
+  if (k.includes("perlu-login")) return "Sesi login habis. Masukkan email & password lagi.";
+  if (k.includes("permission-denied") || k.includes("insufficient")) return "Akun ini tidak punya izin baca di aplikasi itu.";
   return k;
 }
 
 /** CRM Ananta: hitung order per bulan per sumber lead & paket (tanpa data pribadi). */
-export async function sinkronCRM(otomatis = false): Promise<string> {
+export async function sinkronCRM(otomatis = false, kred?: Kred): Promise<string> {
   try {
-    const db = await masuk("crm", CRM, otomatis);
+    const db = await masuk("crm", CRM, otomatis, kred);
     const snap = await getDocs(collection(db, "orders"));
     const peta = new Map<string, number>();
     snap.forEach(d => {
@@ -63,9 +70,9 @@ export async function sinkronCRM(otomatis = false): Promise<string> {
 }
 
 /** Sosmed Hub: followers per akun per tanggal + metrik konten. */
-export async function sinkronSosmed(otomatis = false): Promise<string> {
+export async function sinkronSosmed(otomatis = false, kred?: Kred): Promise<string> {
   try {
-    const db = await masuk("sosmed", SOSMED, otomatis);
+    const db = await masuk("sosmed", SOSMED, otomatis, kred);
     const snap = await getDocs(collection(db, "entries"));
     const fol: any[] = [], kon: any[] = [];
     snap.forEach(d => {

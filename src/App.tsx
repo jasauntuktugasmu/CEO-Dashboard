@@ -110,18 +110,20 @@ export default function App() {
   }, [session]);
   useEffect(() => { muat(); }, [muat]);
 
-  // Tarik data CRM & Sosmed Hub (Firebase) — otomatis kalau sebelumnya sudah pernah login Google.
+  // Tarik data CRM & Sosmed Hub (Firebase) — otomatis kalau sebelumnya sudah pernah login (sesi Firebase tersimpan di browser).
   const [sinkronJalan, setSinkronJalan] = useState("");
-  const sinkron = useCallback(async (apa: "crm" | "sosmed", otomatis = false) => {
+  const [formLogin, setFormLogin] = useState("");
+  const sinkron = useCallback(async (apa: "crm" | "sosmed", otomatis = false, kred?: { email: string; sandi: string }) => {
     setSinkronJalan(apa);
     try {
       const m = await import("./sinkron");
-      const hasil = await (apa === "crm" ? m.sinkronCRM(otomatis) : m.sinkronSosmed(otomatis));
+      const hasil = await (apa === "crm" ? m.sinkronCRM(otomatis, kred) : m.sinkronSosmed(otomatis, kred));
       localStorage.setItem("sinkron-" + apa, "1");
+      setFormLogin("");
       if (!otomatis) setPesan(hasil);
       await muat();
     } catch (e: any) {
-      if (!otomatis) setPesan("Gagal: " + e.message);
+      if (!otomatis) { setPesan("Gagal: " + e.message); if (/habis|salah/.test(e.message)) setFormLogin(apa); }
     } finally { setSinkronJalan(""); }
   }, [muat]);
   useEffect(() => {
@@ -295,8 +297,18 @@ export default function App() {
                 return <div key={x.k}><b>{x.nama}</b><p className="sub">{x.ket}</p>
                   <p className="sub">{kapan ? `terakhir ${tglPendek(kapan)}${log?.jumlah ? ` · ${log.jumlah} data` : ""}` : "belum pernah ditarik"}</p>
                   {x.oto ? <p className="sub">ditarik oleh Claude · minta "tarik ulang rekap"</p> :
-                    <button className="pill garis" disabled={!!sinkronJalan} onClick={() => sinkron(x.k as "crm" | "sosmed")}>
-                      {sinkronJalan === x.k ? "Menarik..." : kapan ? "Tarik ulang" : "Hubungkan (login Google)"}</button>}
+                    formLogin === x.k ? (
+                      <form className="login-sumber" onSubmit={e => {
+                        e.preventDefault(); const f = new FormData(e.currentTarget);
+                        sinkron(x.k as "crm" | "sosmed", false, { email: String(f.get("email")), sandi: String(f.get("sandi")) });
+                      }}>
+                        <input name="email" type="email" required placeholder="email akun aplikasi" autoComplete="username" />
+                        <input name="sandi" type="password" required placeholder="password" autoComplete="current-password" />
+                        <div><button className="pill garis" disabled={!!sinkronJalan}>{sinkronJalan === x.k ? "Menarik..." : "Masuk & tarik"}</button>
+                          <button type="button" className="pill" onClick={() => setFormLogin("")}>Batal</button></div>
+                      </form>) :
+                    <button className="pill garis" disabled={!!sinkronJalan} onClick={() => kapan ? sinkron(x.k as "crm" | "sosmed") : setFormLogin(x.k)}>
+                      {sinkronJalan === x.k ? "Menarik..." : kapan ? "Tarik ulang" : "Hubungkan (email & password)"}</button>}
                 </div>;
               })}
             </div>

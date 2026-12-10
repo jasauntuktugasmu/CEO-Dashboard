@@ -231,3 +231,5 @@ main>*:not(.maskot){position:relative;z-index:1}
 .pill.garis{border:1px solid var(--acc);color:var(--acc);margin-top:8px}
 .pill.garis:hover{background:var(--acc);color:var(--invtx)}
 .pill:disabled{opacity:.5;cursor:wait}
+.login-sumber{display:flex;flex-direction:column;gap:6px;margin-top:6px}
+.login-sumber input{min-width:0;width:100%;font-size:13px}
