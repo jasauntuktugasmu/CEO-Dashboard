@@ -233,12 +233,12 @@ export default function App() {
           </div>
         </div>
         <div className="grid g2b" style={{ marginTop: 14 }}>
-          <div className="tile win"><small>🏆 Winning: layak diulang</small>
+          <div className="tile win"><small>Winning: layak diulang</small>
             {c.winning.length ? c.winning.map(p => (
               <div className="post" key={p.media_id}><div><b>{p.ringkasan}</b><span className="sub">{p.akun} · {p.tipe} · {tglPendek(p.tanggal)}</span><em>{p.alasan}</em></div><span className="angka">{num(p.skor)}</span></div>
             )) : <Kosong>Belum ada konten yang jauh di atas median.</Kosong>}
           </div>
-          <div className="tile lose"><small>⚠ Worst: cek hook 3 detik / ganti sudut</small>
+          <div className="tile lose"><small>Worst: cek hook 3 detik / ganti sudut</small>
             {c.worst.length ? c.worst.map(p => (
               <div className="post" key={p.media_id}><div><b>{p.ringkasan}</b><span className="sub">{p.akun} · {p.tipe} · {tglPendek(p.tanggal)}</span><em>{p.alasan}</em></div><span className="angka warn">{num(p.skor)}</span></div>
             )) : <Kosong>Belum ada.</Kosong>}

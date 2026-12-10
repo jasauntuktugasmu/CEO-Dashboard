@@ -1,5 +1,5 @@
 // Grafik ringan tanpa pustaka tambahan.
-const WARNA = ["#a855f7", "#ff5b4d", "#34d399", "#60a5fa", "#fbbf24", "#f472b6"];
+const WARNA = ["var(--c1)", "var(--c2)", "var(--c3)", "var(--c4)", "var(--c5)", "var(--c6)"];
 
 export function Batang({ data, format = (n: number) => String(Math.round(n)), warna, balik = false }:
   { data: { label: string; nilai: number; catatan?: string }[]; format?: (n: number) => string; warna?: string; balik?: boolean }) {
@@ -9,7 +9,7 @@ export function Batang({ data, format = (n: number) => String(Math.round(n)), wa
       {data.map((d, i) => (
         <div className="row" key={d.label + i}>
           <span className="l" title={d.label}>{d.label}</span>
-          <div className="b"><i style={{ width: Math.max(4, (d.nilai / maks) * 100) + "%", background: warna ?? (balik ? `linear-gradient(90deg,#34d399,#a855f7 ${((d.nilai / maks) * 100).toFixed(0)}%,#ff5b4d)` : undefined) }} /></div>
+          <div className="b"><i style={{ width: Math.max(4, (d.nilai / maks) * 100) + "%", background: warna ?? (balik ? (d.nilai / maks > 0.6 ? "var(--ember)" : d.nilai / maks < 0.4 ? "var(--ok)" : undefined) : undefined) }} /></div>
           <span className="v">{format(d.nilai)}{d.catatan && <em> {d.catatan}</em>}</span>
         </div>
       ))}
@@ -24,10 +24,10 @@ export function Donat({ data, format = (n: number) => String(n) }: { data: { lab
   return (
     <div className="donat">
       <svg viewBox="0 0 200 200" width="180" height="180">
-        <circle cx="100" cy="100" r={r} fill="none" stroke="var(--soft2)" strokeWidth="26" />
+        <circle cx="100" cy="100" r={r} fill="none" stroke="var(--soft2)" strokeWidth="18" />
         {data.map((d, i) => {
           const pj = (d.nilai / total) * c;
-          const el = <circle key={d.label} cx="100" cy="100" r={r} fill="none" stroke={WARNA[i % WARNA.length]} strokeWidth="26"
+          const el = <circle key={d.label} cx="100" cy="100" r={r} fill="none" stroke={WARNA[i % WARNA.length]} strokeWidth="18"
             strokeDasharray={`${pj} ${c - pj}`} strokeDashoffset={-sudut} transform="rotate(-90 100 100)" />;
           sudut += pj;
           return el;
