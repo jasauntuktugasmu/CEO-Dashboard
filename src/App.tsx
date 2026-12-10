@@ -10,14 +10,14 @@ import { Hitung, useReveal, Kursor, Progres, Marquee, Pecah } from "./motion";
 
 const Maskot3D = lazy(() => import("./Maskot3D"));
 
-type Data = Record<"target" | "kampanye" | "ig" | "kompetitor" | "followers" | "lead" | "keputusan" | "harga" | "catatan" | "riset" | "crm" | "keu" | "kanal" | "sinkron", Row[]>;
-const kosong: Data = { target: [], kampanye: [], ig: [], kompetitor: [], followers: [], lead: [], keputusan: [], harga: [], catatan: [], riset: [], crm: [], keu: [], kanal: [], sinkron: [] };
+type Data = Record<"target" | "kampanye" | "ig" | "kompetitor" | "followers" | "lead" | "keputusan" | "harga" | "catatan" | "riset" | "crm" | "keu" | "kanal" | "sinkron" | "iklan", Row[]>;
+const kosong: Data = { target: [], kampanye: [], ig: [], kompetitor: [], followers: [], lead: [], keputusan: [], harga: [], catatan: [], riset: [], crm: [], keu: [], kanal: [], sinkron: [], iklan: [] };
 const BLN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
 const labelBulan = (iso: string, thn = false) => BLN[Number(iso.slice(5, 7)) - 1] + (thn ? " " + iso.slice(2, 4) : "");
 
 /** Deretan tombol bulan Jan–Des per tahun; titik hijau = ada data. */
-function PilihBulan({ bln, pilih, setPilih }: { bln: Bulan[]; pilih: string; setPilih: (b: string) => void }) {
-  const ada = new Set(bln.filter(b => b.order != null || b.omzet != null || b.leads != null).map(b => b.bulan));
+function PilihBulan({ bln, pilih, setPilih, tambah = [] }: { bln: Bulan[]; pilih: string; setPilih: (b: string) => void; tambah?: string[] }) {
+  const ada = new Set([...bln.filter(b => b.order != null || b.omzet != null || b.leads != null).map(b => b.bulan), ...tambah]);
   const awal = Number((bln[0]?.bulan ?? bulanIni()).slice(0, 4));
   const kini = bulanIni();
   const tahun = Array.from({ length: Number(kini.slice(0, 4)) - awal + 1 }, (_, i) => awal + i);
@@ -102,7 +102,7 @@ export default function App() {
       q("kompetitor", "prioritas"), q("follower_log", "tanggal"), q("sumber_lead", "tanggal", false),
       q("ceo_keputusan", "tanggal", false), q("harga_kompetitor", "tanggal_cek", false),
       q("catatan_ceo", "dibuat_pada", false), q("riset_log", "id", false),
-      q("crm_harian", "tanggal"), q("keuangan_bulanan", "bulan"), q("crm_order_sumber", "bulan"), q("sinkron_log", "sumber"),
+      q("crm_harian", "tanggal"), q("keuangan_bulanan", "bulan"), q("crm_order_sumber", "bulan"), q("sinkron_log", "sumber"), q("iklan_bulanan", "bulan"),
     ]);
     setPeran(p.data?.peran ?? null);
     const k = Object.keys(kosong) as (keyof Data)[];
@@ -177,7 +177,22 @@ export default function App() {
     const iso = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-01`;
     return { iso, b: bln.find(x => x.bulan === iso) };
   });
-  const pilihBulan = <PilihBulan bln={bln} pilih={bulanPilih} setPilih={setBulanPilih} />;
+  // Iklan per bulan (Meta Ads, per kampanye per bulan kalender).
+  const iklanBulan = [...new Set(d.iklan.map(x => String(x.bulan)))];
+  const biayaIklan = (iso: string) => { const xs = d.iklan.filter(x => x.bulan === iso); return xs.length ? xs.reduce((a, x) => a + Number(x.biaya || 0), 0) : null; };
+  const ki = (() => {
+    const xs = d.iklan.filter(x => x.bulan === bulanPilih);
+    if (!xs.length) return bulanPilih === bulanIni() ? k : kampanyeTerbaru([]);
+    const aktif = new Set(k.aktif.map(x => x.kampanye_id));
+    const stamp = xs.map(x => String(x.diperbarui)).sort().slice(-1)[0];
+    return kampanyeTerbaru(xs.map(x => ({
+      ...x, id: x.kampanye_id + x.bulan, diambil_pada: stamp, periode: namaBulan(bulanPilih),
+      status: bulanPilih === bulanIni() && aktif.has(x.kampanye_id) ? "Aktif" : bulanPilih === bulanIni() ? "Dijeda" : "Selesai",
+      ctr: x.tayang ? ((Number(x.klik_link || 0) / Number(x.tayang)) * 100).toFixed(2).replace(".", ",") : "—",
+    })));
+  })();
+  const iklanPerOrder = ki.biaya && pilih?.order ? ki.biaya / pilih.order : null;
+  const pilihBulan = <PilihBulan bln={bln} pilih={bulanPilih} setPilih={setBulanPilih} tambah={iklanBulan} />;
 
   return (
     <div className="wrap">
@@ -205,7 +220,7 @@ export default function App() {
 
         <Marquee isi={[
           `Target 100 order / bulan`, `Rp100 juta omzet`, `50K followers`,
-          `Iklan ${k.periode ?? ""}: ${rpSingkat(k.biaya)}`, ...k.tujuan.map(t => `${t.label} ${rp(t.perHasil)}/${t.satuan}`),
+          `Iklan ${namaBulan(bulanPilih)}: ${rpSingkat(ki.biaya)}`, ...ki.tujuan.map(t => `${t.label} ${rp(t.perHasil)}/${t.satuan}`),
           `${sinyal.length} sinyal hari ini`,
         ]} />
 
@@ -236,10 +251,11 @@ export default function App() {
             <div className="sub">{pilih?.brand.map(x => `${x.nama.split(" ")[0]} ${x.leads}`).join(" · ")}</div>
           </div>
           <div className="tile">
-            <small>Iklan Meta · {k.periode ?? "periode"}</small>
-            <div className="big"><Hitung nilai={k.biaya} format={rpSingkat} /></div>
-            <div className="sub">{k.aktif.length} aktif · {k.tujuan.map(t => `${t.label} ${Math.round(t.porsi * 100)}%`).join(" · ")}</div>
-            <div className="sub">{rp(k.cpl)}/lead · data {tglPendek(k.diambil)}</div>
+            <small>Iklan Meta {namaBulan(bulanPilih)}</small>
+            <div className="big"><Hitung nilai={ki.biaya} format={rpSingkat} /></div>
+            <div className="sub">{ki.daftar.length ? `${ki.daftar.length} kampanye · ${ki.tujuan.map(t => `${t.label} ${Math.round(t.porsi * 100)}%`).join(" · ")}` : "tidak ada belanja iklan"}</div>
+            {!!ki.daftar.length && <div className="sub">{ki.cpl ? `${rp(ki.cpl)}/lead · ` : ""}{iklanPerOrder ? `${rp(iklanPerOrder)} iklan per order` : ""}</div>}
+            {!!ki.daftar.length && pilih?.omzet ? <div className="sub">{((ki.biaya / pilih.omzet) * 100).toFixed(1).replace(".", ",")}% dari omzet</div> : null}
           </div>
         </div>
 
@@ -330,9 +346,13 @@ export default function App() {
 
       {tab === "Iklan" && (<>
         <h2>Iklan Meta</h2>
-        <p className="sec">{k.daftar.length} kampanye berbiaya · {k.periode ?? ""} · total {rp(k.biaya)} · {k.aktif.length} sedang tayang · data per {tglPendek(k.diambil)}</p>
+        {pilihBulan}
+        <p className="sec">{namaBulan(bulanPilih)} · {ki.daftar.length} kampanye berbiaya · total {rp(ki.biaya)}{berjalan ? ` · ${ki.aktif.length} sedang tayang` : ""}{iklanPerOrder ? ` · ${rp(iklanPerOrder)} iklan per order` : ""} · data per {tglPendek(ki.diambil)}</p>
+        <div className="tile" style={{ marginBottom: 14 }}><small>Belanja iklan 12 bulan (ribu Rp) · klik batang untuk pindah bulan</small>
+          <Tren rapat data={jendela.map(j => { const b = biayaIklan(j.iso); return { label: labelBulan(j.iso), kunci: j.iso, nilai: b == null ? null : Math.round(b / 1000) }; })} aktif={bulanPilih} onPilih={setBulanPilih} format={n => num(n)} />
+        </div>
         <div className="grid g3">
-          {k.tujuan.map(t => (
+          {ki.tujuan.map(t => (
             <div className="tile" key={t.label}>
               <small>{t.label} · {t.jumlah} kampanye{t.aktif ? ` · ${t.aktif} aktif` : ""}</small>
               <div className="big"><Hitung nilai={t.perHasil ?? 0} format={rp} /></div>
@@ -343,16 +363,17 @@ export default function App() {
         </div>
         <div className="grid g2" style={{ marginTop: 14 }}>
           <div className="tile"><small>Biaya per lead · hanya kampanye Lead (makin pendek makin bagus)</small>
-            <Batang balik data={k.daftar.filter(x => x.tujuan === "Lead" && x.hasil > 0).sort((a, b) => a.biaya_per_hasil - b.biaya_per_hasil)
-              .map(x => ({ label: x.kampanye, nilai: Number(x.biaya_per_hasil), catatan: x.status === "Aktif" ? "● aktif" : "" }))} format={rpSingkat} />
+            {!ki.daftar.some(x => x.tujuan === "Lead" && x.hasil > 0) ? <p className="sub" style={{ marginTop: 14 }}>Bulan ini tidak ada kampanye Lead. Lihat biaya per chat / kunjungan di kartu atas.</p> :
+            <Batang balik data={ki.daftar.filter(x => x.tujuan === "Lead" && x.hasil > 0).sort((a, b) => a.biaya_per_hasil - b.biaya_per_hasil)
+              .map(x => ({ label: x.kampanye, nilai: Number(x.biaya_per_hasil), catatan: x.status === "Aktif" ? "● aktif" : "" }))} format={rpSingkat} />}
           </div>
           <div className="tile"><small>Ke mana uang iklan pergi</small>
-            <Donat data={k.tujuan.map(t => ({ label: t.label, nilai: t.biaya }))} format={rpSingkat} />
+            <Donat data={ki.tujuan.map(t => ({ label: t.label, nilai: t.biaya }))} format={rpSingkat} />
           </div>
         </div>
         <div className="tile" style={{ marginTop: 14 }}><table><thead><tr><th>Kampanye</th><th>Tujuan</th><th>Status</th><th>Biaya</th><th>Hasil</th><th>Per hasil</th><th>vs rata² tujuan</th><th>CTR</th></tr></thead><tbody>
-          {k.daftar.map(x => {
-            const r = k.rataTujuan[x.tujuan];
+          {ki.daftar.map(x => {
+            const r = ki.rataTujuan[x.tujuan];
             const beda = r && x.biaya_per_hasil ? ((x.biaya_per_hasil - r) / r) * 100 : null;
             return <tr key={x.id}><td>{x.kampanye}</td><td>{x.tujuan}</td><td><span className={"st" + (x.status === "Aktif" ? " a" : "")}>{x.status}</span></td>
               <td>{rp(x.biaya)}</td><td>{x.hasil ? `${num(x.hasil)} ${satuanHasil(x.tujuan)}` : <span className="warn">0</span>}</td><td>{rp(x.biaya_per_hasil)}</td>
