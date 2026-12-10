@@ -43,20 +43,41 @@ export function Donat({ data, format = (n: number) => String(n) }: { data: { lab
   );
 }
 
-export function Tren({ data, target }: { data: { label: string; nilai: number | null }[]; target?: number }) {
+export function Tren({ data, target, aktif, onPilih, format = (n: number) => String(n), rapat = false }:
+  { data: { label: string; nilai: number | null; kunci?: string }[]; target?: number; aktif?: string; onPilih?: (k: string) => void; format?: (n: number) => string; rapat?: boolean }) {
   const maks = Math.max(...data.map(d => d.nilai ?? 0), target ?? 0, 1) * 1.15;
   return (
-    <div className="tren">
-      {target && <div className="garis" style={{ bottom: (target / maks) * 100 + "%" }}><span>target {target}</span></div>}
+    <div className={"tren" + (rapat ? " rapat" : "")}>
+      {target && <div className="garis" style={{ bottom: (target / maks) * 100 + "%" }}><span>target {format(target)}</span></div>}
       {data.map(d => (
-        <div key={d.label} className="kol">
+        <div key={d.kunci ?? d.label} className={"kol" + (aktif && d.kunci === aktif ? " on" : "")} onClick={() => d.kunci && onPilih?.(d.kunci)}>
           <div className="isi">
             {d.nilai == null ? <i className="kosong" style={{ height: "100%" }} /> :
-              <i style={{ height: (d.nilai / maks) * 100 + "%" }}><b>{d.nilai}</b></i>}
+              <i style={{ height: (d.nilai / maks) * 100 + "%" }}><b>{format(d.nilai)}</b></i>}
           </div>
           <span>{d.label}</span>
         </div>
       ))}
     </div>
   );
+}
+
+/** Dua batang berdampingan per kolom (mis. lead vs closing). */
+export function Duo({ data, nama = ["Lead", "Closing"], rapat = false }:
+  { data: { label: string; a: number; b: number }[]; nama?: [string, string]; rapat?: boolean }) {
+  const maks = Math.max(...data.map(d => Math.max(d.a, d.b)), 1) * 1.15;
+  return (<>
+    <div className={"tren duo" + (rapat ? " rapat" : "")}>
+      {data.map(d => (
+        <div key={d.label} className="kol">
+          <div className="isi">
+            <i style={{ height: (d.a / maks) * 100 + "%" }}>{!rapat && <b>{d.a}</b>}</i>
+            <i className="b2" style={{ height: (d.b / maks) * 100 + "%" }}>{!rapat && <b>{d.b}</b>}</i>
+          </div>
+          <span>{d.label}</span>
+        </div>
+      ))}
+    </div>
+    <div className="leg2"><span><i style={{ background: "var(--tx)" }} />{nama[0]}</span><span><i style={{ background: "var(--acc)" }} />{nama[1]}</span></div>
+  </>);
 }

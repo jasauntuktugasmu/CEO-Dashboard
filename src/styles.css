@@ -4,26 +4,28 @@
    Dua tema: gelap (bawaan) dan terang (krem-kertas).
    ========================================================= */
 :root{
-  --bg:#100904;            /* walnut shadow: kanvas */
-  --card:#170e07;          /* satu langkah di atas kanvas */
-  --surface:#382416;       /* bark brown: permukaan padat */
-  --line:#40372e;          /* cork border: garis rambut */
-  --drift:#6c5f51;         /* driftwood */
-  --tx:#ffedd7;            /* warm cream: semua teks */
-  --mut:#b9a892;           /* krem redup untuk teks sekunder */
-  --ember:#dc5000;         /* aksen langka */
-  --ok:#9fb07a;            /* hijau zaitun hangat */
-  --soft:rgba(255,237,215,.05);
-  --soft2:rgba(255,237,215,.10);
-  --inv:#ffedd7;--invtx:#100904;
-  --c1:#ffedd7;--c2:#dc5000;--c3:#9fb07a;--c4:#c9a27e;--c5:#6c5f51;--c6:#e8b27a;
+  /* Identitas Pembimbingmu: hijau sage logo di atas hutan gelap */
+  --bg:#08110d;            /* kanvas hijau sangat gelap */
+  --card:#0e1a15;
+  --surface:#1a2e25;
+  --line:#263b32;
+  --drift:#4f6b5e;
+  --tx:#eef5ef;            /* krem kehijauan */
+  --mut:#a3b8ad;
+  --acc:#84b49a;           /* hijau logo Pembimbingmu */
+  --ember:#f08a5d;         /* tanda bahaya / mahal */
+  --ok:#9ad1ae;
+  --soft:rgba(238,245,239,.05);
+  --soft2:rgba(238,245,239,.10);
+  --inv:#eef5ef;--invtx:#08110d;
+  --c1:#84b49a;--c2:#eef5ef;--c3:#f08a5d;--c4:#c9d8a8;--c5:#4f6b5e;--c6:#e3c27a;
 }
 [data-theme=light]{
-  --bg:#f6ecdf;--card:#fbf4ea;--surface:#ead9c4;--line:#d7c3ab;--drift:#9a8a78;
-  --tx:#100904;--mut:#6c5f51;--ember:#c94800;--ok:#5f7340;
-  --soft:rgba(16,9,4,.04);--soft2:rgba(16,9,4,.08);
-  --inv:#100904;--invtx:#ffedd7;
-  --c1:#382416;--c2:#c94800;--c3:#5f7340;--c4:#b88a5e;--c5:#9a8a78;--c6:#d99a5b;
+  --bg:#f2f6f1;--card:#f9fbf7;--surface:#dde9e0;--line:#c6d6cb;--drift:#8aa395;
+  --tx:#0d1f17;--mut:#4f6b5e;--acc:#3f7d5e;--ember:#c2532b;--ok:#2f7a4f;
+  --soft:rgba(13,31,23,.04);--soft2:rgba(13,31,23,.08);
+  --inv:#0d1f17;--invtx:#f2f6f1;
+  --c1:#3f7d5e;--c2:#0d1f17;--c3:#c2532b;--c4:#8aa36b;--c5:#8aa395;--c6:#c9a24e;
 }
 *{box-sizing:border-box;margin:0}
 html{background:var(--bg);transition:background-color .5s}
@@ -34,18 +36,18 @@ a{color:inherit}
 /* ---------- STRUKTUR ---------- */
 .wrap{position:relative;max-width:1240px;margin:0 auto;padding:22px 24px 90px}
 nav{display:flex;align-items:center;justify-content:space-between;gap:14px;margin-bottom:68px;flex-wrap:wrap;position:sticky;top:0;z-index:5;padding:14px 0;background:linear-gradient(var(--bg) 70%,transparent)}
-.logo{font-weight:500;font-size:13px;text-transform:uppercase;letter-spacing:.02em}.logo b{color:var(--ember);font-weight:500}
+.logo{font-weight:500;font-size:13px;text-transform:uppercase;letter-spacing:.02em}.logo b{color:var(--acc);font-weight:500}
 .tabs{display:flex;gap:6px;flex-wrap:wrap;align-items:center}
 .pill{border:1px solid transparent;border-radius:22.5px;padding:8px 14px;font-size:12px;font-weight:500;text-transform:uppercase;color:var(--tx);background:none;cursor:pointer;font-family:inherit;position:relative}
 .pill:hover{border-color:var(--line)}
-.pill.on{border:1px dashed var(--tx)}
+.pill.on{border:1px dashed var(--acc);color:var(--acc)}
 .tema{width:36px;padding:8px 0;border-color:var(--line)}
-.badge{display:inline-block;color:var(--ember);font-size:12px;font-weight:500;text-transform:uppercase;letter-spacing:.02em}
+.badge{display:inline-block;color:var(--acc);font-size:12px;font-weight:500;text-transform:uppercase;letter-spacing:.02em}
 .badge:before{content:"● ";font-size:9px;vertical-align:2px}
 
 /* ---------- TIPOGRAFI ---------- */
 h1{font-size:clamp(56px,10vw,132px);line-height:.9;font-weight:500;text-transform:uppercase;margin:14px 0 22px;letter-spacing:-.01em}
-h1 span{color:var(--ember)}
+h1 .aksen{color:var(--acc)}
 h2{font-size:clamp(34px,5vw,51px);line-height:.9;font-weight:500;text-transform:uppercase;margin:84px 0 14px}
 .lead{font-size:clamp(20px,2.4vw,29px);line-height:1.26;font-weight:400;max-width:720px}
 .sec{color:var(--mut);margin-bottom:24px;font-size:15px;line-height:1.5}
@@ -61,7 +63,7 @@ small{display:block;color:var(--mut);font-size:11px;font-weight:500;letter-spaci
 .tile:hover{border-color:var(--drift)}
 .tile h4{font-size:24px;line-height:1.09;font-weight:500;text-transform:uppercase;margin:10px 0 8px}
 .tile a{text-decoration:underline;text-underline-offset:3px}
-.big{font-size:clamp(40px,4.6vw,62px);line-height:.9;font-weight:500;margin:22px 0 10px;letter-spacing:-.01em}
+.big{white-space:nowrap;font-size:clamp(34px,3.9vw,56px);line-height:.9;font-weight:500;margin:22px 0 10px;letter-spacing:-.01em}
 .dari{font-size:.36em;color:var(--mut);margin-left:6px}
 .bar{height:3px;background:var(--soft2);margin-top:18px;overflow:hidden}
 .bar i{display:block;height:100%;background:var(--tx)}
@@ -90,14 +92,14 @@ tbody tr{transition:background-color .2s}tbody tr:hover{background:var(--soft)}
 .tren .isi i b{position:absolute;top:-22px;left:0;right:0;text-align:center;font-size:13px;font-weight:500}
 .tren .isi i.kosong{background:none;border:1px dashed var(--line)}
 .tren span{font-size:11px;color:var(--mut);margin-top:8px;text-transform:uppercase;font-weight:500}
-.tren .garis{position:absolute;left:0;right:0;border-top:1px dashed var(--ember);z-index:1;margin-bottom:24px}
-.tren .garis span{position:absolute;right:0;top:-20px;color:var(--ember);font-size:10px}
+.tren .garis{position:absolute;left:0;right:0;border-top:1px dashed var(--acc);z-index:1;margin-bottom:24px}
+.tren .garis span{position:absolute;right:0;top:-20px;color:var(--acc);font-size:10px}
 
 /* ---------- FORM ---------- */
 form.f{display:flex;gap:14px;flex-wrap:wrap;align-items:flex-end;margin-top:18px}
 input,select,textarea{background:transparent;border:0;border-bottom:1px solid var(--tx);border-radius:0;padding:8px 2px;color:var(--tx);font-size:14px;font-family:inherit;min-width:120px;outline:none}
 input::placeholder{color:var(--mut)}
-input:focus,select:focus{border-bottom-color:var(--ember)}
+input:focus,select:focus{border-bottom-color:var(--acc)}
 select option{background:var(--bg);color:var(--tx)}
 .cta{background:var(--surface);color:var(--tx);border:0;border-radius:36px;padding:12px 24px;font-weight:500;font-size:12px;text-transform:uppercase;cursor:pointer;font-family:inherit}
 .cta:hover{background:var(--inv);color:var(--invtx)}
@@ -170,9 +172,9 @@ tbody tr[data-rv].in{transform:none}
 .in .donat .leg{opacity:1;transform:none}
 .in .donat .leg:nth-child(2){transition-delay:.1s}.in .donat .leg:nth-child(3){transition-delay:.2s}.in .donat .leg:nth-child(4){transition-delay:.3s}.in .donat .leg:nth-child(n+5){transition-delay:.4s}
 
-/* Kartu: angkat + garis ember saat disentuh */
+/* Kartu: angkat + garis hijau saat disentuh */
 .tile{transition:transform 1s var(--e) var(--d,0ms),opacity .9s var(--e) var(--d,0ms),border-color .4s,background-color .5s}
-.tile.in:hover{transform:translateY(-6px);border-color:var(--ember)}
+.tile.in:hover{transform:translateY(-6px);border-color:var(--acc)}
 .sg:hover{transform:translateX(8px)}
 .post:hover{padding-left:10px}
 .hitung{font-variant-numeric:tabular-nums}
@@ -184,10 +186,10 @@ tbody tr[data-rv].in{transform:none}
 .marquee:hover .jalur{animation-play-state:paused}
 
 /* Bilah progres scroll */
-.progres{position:fixed;top:0;left:0;right:0;height:3px;background:var(--ember);transform-origin:left;transform:scaleX(0);z-index:60;pointer-events:none}
+.progres{position:fixed;top:0;left:0;right:0;height:3px;background:var(--acc);transform-origin:left;transform:scaleX(0);z-index:60;pointer-events:none}
 
 /* Kursor bulat */
-.kursor{position:fixed;top:-9px;left:-9px;width:18px;height:18px;border-radius:50%;background:var(--ember);pointer-events:none;z-index:70;transition:width .35s var(--e),height .35s var(--e),top .35s var(--e),left .35s var(--e),opacity .3s;opacity:0}
+.kursor{position:fixed;top:-9px;left:-9px;width:18px;height:18px;border-radius:50%;background:var(--acc);pointer-events:none;z-index:70;transition:width .35s var(--e),height .35s var(--e),top .35s var(--e),left .35s var(--e),opacity .3s;opacity:0}
 .pakai-kursor .kursor{opacity:1}
 .kursor.besar{width:56px;height:56px;top:-28px;left:-28px;opacity:.55}
 
@@ -206,3 +208,20 @@ main{position:relative}
 .maskot canvas{width:100%!important;height:100%!important;display:block}
 main>*:not(.maskot){position:relative;z-index:1}
 @media(max-width:900px){.maskot{position:relative;right:auto;top:auto;width:100%;height:280px;margin:-10px 0 -20px}}
+
+/* Pemilih bulan */
+.bulan{display:flex;gap:6px;overflow-x:auto;padding:6px 0 10px;margin-top:26px;scrollbar-width:thin}
+.bulan .thn{font-size:11px;color:var(--mut);font-weight:500;align-self:center;padding:0 6px 0 10px;text-transform:uppercase}
+.bulan .thn:first-child{padding-left:0}
+.bulan .pill{border:1px solid var(--line);white-space:nowrap;flex:none}
+.bulan .pill.ada:after{content:"";position:absolute;top:5px;right:6px;width:5px;height:5px;border-radius:50%;background:var(--acc)}
+.bulan .pill.on{background:var(--acc);color:var(--invtx);border:1px solid var(--acc)}
+.tren .kol{cursor:pointer}
+.tren .kol.on .isi i:not(.kosong){background:var(--acc)}.tren .kol.on .isi i.kosong{border-color:var(--acc)}
+.bulan{position:relative}
+.tren .kol.on span{color:var(--acc)}
+.tren .kol:hover .isi i{opacity:.8}
+.tren.rapat{gap:6px}.tren.rapat span{font-size:9px}.tren.rapat .isi i b{font-size:10px;top:-16px}
+.duo .isi{gap:2px}.duo .isi i{flex:1}.duo .isi i.b2{background:var(--acc)}
+.leg2{display:flex;gap:16px;font-size:11px;color:var(--mut);text-transform:uppercase;margin-top:10px}
+.leg2 i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px;vertical-align:-1px}

@@ -38,7 +38,8 @@ const avg = (xs: number[]) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.le
 export function ringkasOrder(target: Row[]) {
   const urut = [...target].sort((a, b) => a.bulan.localeCompare(b.bulan));
   const kini = urut.find(t => t.bulan === bulanIni()) ?? null;
-  const terakhir = urut.filter(t => t.order_aktual != null).slice(-1)[0] ?? null;
+  // Bulan lengkap terakhir (bulan berjalan belum selesai, jadi tidak dibandingkan).
+  const terakhir = urut.filter(t => t.order_aktual != null && t.bulan < bulanIni()).slice(-1)[0] ?? null;
   const idx = terakhir ? urut.indexOf(terakhir) : -1;
   const sebelum = idx > 0 ? urut[idx - 1] : null;
   const perubahan = terakhir && sebelum?.order_aktual ? ((terakhir.order_aktual - sebelum.order_aktual) / sebelum.order_aktual) * 100 : null;
@@ -162,11 +163,59 @@ export function ringkasLead(lead: Row[]) {
   return { sumber, total: lead.length };
 }
 
+/* ---------- BULANAN: gabungan keuangan + CRM + catatan order ---------- */
+export type Bulan = {
+  bulan: string; order: number | null; sumberOrder: string; leads: number | null; closing: number | null; konversi: number | null;
+  brand: { nama: string; leads: number; closing: number }[];
+  omzet: number | null; omzetOrder: number | null; fee: number | null; beban: number | null; laba: number | null; margin: number | null;
+  hari: { tanggal: string; leads: number; closing: number }[];
+};
+export function bulanan(target: Row[], crm: Row[], keu: Row[]): Bulan[] {
+  const kunci = new Set<string>();
+  target.forEach(t => kunci.add(String(t.bulan).slice(0, 7)));
+  crm.forEach(c => kunci.add(String(c.tanggal).slice(0, 7)));
+  keu.forEach(k => kunci.add(String(k.bulan).slice(0, 7)));
+  return [...kunci].sort().map(b => {
+    const t = target.find(x => String(x.bulan).startsWith(b));
+    const k = keu.find(x => String(x.bulan).startsWith(b));
+    const c = crm.filter(x => String(x.tanggal).startsWith(b));
+    const leads = c.length ? c.reduce((a, x) => a + Number(x.leads), 0) : null;
+    const closing = c.length ? c.reduce((a, x) => a + Number(x.closing), 0) : null;
+    const brand = [...new Set(c.map(x => x.brand))].map(nama => {
+      const xs = c.filter(x => x.brand === nama);
+      return { nama, leads: xs.reduce((a, x) => a + Number(x.leads), 0), closing: xs.reduce((a, x) => a + Number(x.closing), 0) };
+    });
+    const peta = new Map<string, { leads: number; closing: number }>();
+    c.forEach(x => { const h = peta.get(x.tanggal) ?? { leads: 0, closing: 0 }; h.leads += Number(x.leads); h.closing += Number(x.closing); peta.set(x.tanggal, h); });
+    const hari = [...peta.entries()].sort().map(([tanggal, v]) => ({ tanggal, ...v }));
+    const order = t?.order_aktual ?? closing ?? null;
+    const omzet = k?.omzet_masuk ?? t?.omzet_aktual ?? null;
+    const fee = k?.fee_freelance ?? null, beban = k?.beban_operasional ?? null;
+    const laba = omzet != null && (fee != null || beban != null) ? Number(omzet) - Number(fee ?? 0) - Number(beban ?? 0) : null;
+    return {
+      bulan: b + "-01", order: order == null ? null : Number(order),
+      sumberOrder: t?.order_aktual != null ? "catatan CEO" : closing != null ? "CRM (closing)" : "—",
+      leads, closing, konversi: leads ? (closing ?? 0) / leads : null, brand,
+      omzet: omzet == null ? null : Number(omzet), omzetOrder: k?.omzet_order == null ? null : Number(k.omzet_order),
+      fee: fee == null ? null : Number(fee), beban: beban == null ? null : Number(beban), laba, margin: laba != null && omzet ? laba / Number(omzet) : null, hari,
+    };
+  });
+}
+
 /* ---------- SINYAL OTOMATIS untuk CEO ---------- */
 export type Sinyal = { level: "merah" | "kuning" | "hijau"; judul: string; isi: string; tab?: string };
 export function buatSinyal(o: ReturnType<typeof ringkasOrder>, k: ReturnType<typeof kampanyeTerbaru>,
-  c: ReturnType<typeof ringkasKonten>, l: ReturnType<typeof ringkasLead>, f: ReturnType<typeof ringkasFollowers>): Sinyal[] {
+  c: ReturnType<typeof ringkasKonten>, l: ReturnType<typeof ringkasLead>, f: ReturnType<typeof ringkasFollowers>, bln: Bulan[] = []): Sinyal[] {
   const s: Sinyal[] = [];
+  const bi = bln.find(b => b.bulan === bulanIni());
+  const lalu = bln.filter(b => b.bulan < bulanIni() && b.konversi != null).slice(-1)[0];
+  if (bi?.konversi != null && lalu?.konversi != null && bi.konversi < lalu.konversi * 0.85 && (bi.leads ?? 0) >= 20)
+    s.push({ level: "kuning", judul: `Closing rate turun ke ${Math.round(bi.konversi * 100)}%`, isi: `Bulan lalu ${Math.round(lalu.konversi * 100)}%. Lead masuk ${bi.leads}, closing ${bi.closing}. Cek follow up admin, bukan tambah iklan.`, tab: "Lead" });
+  if (bi?.konversi != null && lalu?.konversi != null && bi.konversi > lalu.konversi * 1.15)
+    s.push({ level: "hijau", judul: `Closing rate naik ke ${Math.round(bi.konversi * 100)}%`, isi: `Bulan lalu ${Math.round(lalu.konversi * 100)}%. Pertahankan pola follow up admin bulan ini.`, tab: "Lead" });
+  const br = bi?.brand.filter(x => x.leads >= 10).sort((a, b) => b.closing / b.leads - a.closing / a.leads);
+  if (br && br.length > 1 && br[0].closing / br[0].leads > (br[1].closing / br[1].leads) * 1.5)
+    s.push({ level: "hijau", judul: `${br[0].nama} closing lebih efisien`, isi: `${Math.round(br[0].closing / br[0].leads * 100)}% vs ${br[1].nama} ${Math.round(br[1].closing / br[1].leads * 100)}%. Pelajari skrip admin ${br[0].nama} dan pakai di ${br[1].nama}.`, tab: "Lead" });
   if (!o.kini) s.push({ level: "merah", judul: `Order ${namaBulan(bulanIni())} belum dicatat`, isi: "Tanpa angka bulan berjalan, target 100 order tidak bisa dipantau. Isi di form order di bawah.", tab: "Ringkasan" });
   else if (o.laju && o.laju.kurang > 0) s.push({ level: o.laju.perluPerHari > 4 ? "merah" : "kuning", judul: `Butuh ${o.laju.perluPerHari.toFixed(1).replace(".", ",")} order/hari`, isi: `Kurang ${o.laju.kurang} order lagi dalam ${o.laju.sisaHari} hari untuk tembus target.` });
   if (o.perubahan != null && o.perubahan < -5) s.push({ level: "kuning", judul: `Order ${namaBulan(o.terakhir!.bulan)} turun ${Math.abs(o.perubahan).toFixed(0)}%`, isi: `${o.terakhir!.order_aktual} order, sebelumnya ${o.sebelum!.order_aktual}. Cek apakah lead turun atau closing yang turun.` });
@@ -178,7 +227,7 @@ export function buatSinyal(o: ReturnType<typeof ringkasOrder>, k: ReturnType<typ
   const edu = c.tipe.find(t => t.label === "Edukasi"), promo = c.tipe.find(t => t.label === "Promo");
   if (edu && promo && edu.rata > promo.rata * 1.5) s.push({ level: "hijau", judul: `Edukasi ${(edu.rata / promo.rata).toFixed(1).replace(".", ",")}× lebih kuat dari promo`, isi: `Rata-rata ${Math.round(edu.rata)} vs ${Math.round(promo.rata)} ${c.metrik}. Promo sebaiknya ditempel di konten edukasi, bukan berdiri sendiri.`, tab: "Konten" });
   if (c.winning[0]) s.push({ level: "hijau", judul: "Ulangi pola konten terbaik", isi: `"${String(c.winning[0].ringkasan).slice(0, 60)}" ${c.winning[0].kali.toFixed(1).replace(".", ",")}× median. Buat 2 variasi minggu ini.`, tab: "Konten" });
-  if (!l.total) s.push({ level: "merah", judul: "Sumber lead belum dicatat", isi: "Klaim TikTok mendatangkan lead belum bisa dibuktikan. Minta admin mencatat sumber tiap chat masuk.", tab: "Lead" });
+  if (!l.total) s.push({ level: "kuning", judul: "Kanal asal lead belum dicatat", isi: "CRM sudah mencatat jumlah lead & closing per brand, tapi belum dari kanal mana (TikTok, IG, iklan). Tambahkan kolom sumber di rekap admin.", tab: "Lead" });
   else { const top = l.sumber[0]; s.push({ level: "hijau", judul: `Lead terbanyak dari ${top.label}`, isi: `${top.lead} lead, closing ${Math.round(top.rasio * 100)}%.`, tab: "Lead" }); }
   if (f.total == null) s.push({ level: "kuning", judul: "Followers belum tercatat", isi: "Target 50 ribu belum bisa dipantau. Data Metricool akan mengisi otomatis setelah sinkron.", tab: "Konten" });
   const urutan = { merah: 0, kuning: 1, hijau: 2 };

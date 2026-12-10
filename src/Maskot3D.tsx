@@ -22,9 +22,9 @@ export default function Maskot3D() {
     const camera = new THREE.PerspectiveCamera(32, 1, 0.1, 100);
     camera.position.set(0, 0.1, 10.5);
 
-    scene.add(new THREE.HemisphereLight(0xffedd7, 0x100904, 1.4));
-    const kunci = new THREE.DirectionalLight(0xffedd7, 2.6); kunci.position.set(-4, 5, 6); scene.add(kunci);
-    const tepi = new THREE.DirectionalLight(0xdc5000, 3.2); tepi.position.set(5, 3, -4); scene.add(tepi);
+    scene.add(new THREE.HemisphereLight(0xeef5ef, 0x08110d, 1.4));
+    const kunci = new THREE.DirectionalLight(0xeef5ef, 2.6); kunci.position.set(-4, 5, 6); scene.add(kunci);
+    const tepi = new THREE.DirectionalLight(0xfff1c8, 2.4); tepi.position.set(5, 3, -4); scene.add(tepi);
 
     const bahan = new THREE.MeshPhysicalMaterial({ color: HIJAU, roughness: 0.32, clearcoat: 0.7, clearcoatRoughness: 0.25 });
     const bahanTua = new THREE.MeshPhysicalMaterial({ color: HIJAU_TUA, roughness: 0.3, clearcoat: 0.8 });

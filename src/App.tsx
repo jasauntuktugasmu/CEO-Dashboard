@@ -1,17 +1,44 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { lazy, Suspense, useRef, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
 import {
   type Row, rp, rpSingkat, num, pct, namaBulan, tglPendek, bulanIni, hariIni,
-  ringkasOrder, kampanyeTerbaru, satuanHasil, ringkasKonten, ringkasFollowers, ringkasLead, buatSinyal,
+  ringkasOrder, kampanyeTerbaru, satuanHasil, bulanan, type Bulan, ringkasKonten, ringkasFollowers, ringkasLead, buatSinyal,
 } from "./logic";
-import { Batang, Donat, Tren } from "./charts";
+import { Batang, Donat, Tren, Duo } from "./charts";
 import { Hitung, useReveal, Kursor, Progres, Marquee, Pecah } from "./motion";
 
 const Maskot3D = lazy(() => import("./Maskot3D"));
 
-type Data = Record<"target" | "kampanye" | "ig" | "kompetitor" | "followers" | "lead" | "keputusan" | "harga" | "catatan" | "riset", Row[]>;
-const kosong: Data = { target: [], kampanye: [], ig: [], kompetitor: [], followers: [], lead: [], keputusan: [], harga: [], catatan: [], riset: [] };
+type Data = Record<"target" | "kampanye" | "ig" | "kompetitor" | "followers" | "lead" | "keputusan" | "harga" | "catatan" | "riset" | "crm" | "keu", Row[]>;
+const kosong: Data = { target: [], kampanye: [], ig: [], kompetitor: [], followers: [], lead: [], keputusan: [], harga: [], catatan: [], riset: [], crm: [], keu: [] };
+const BLN = ["Jan", "Feb", "Mar", "Apr", "Mei", "Jun", "Jul", "Agu", "Sep", "Okt", "Nov", "Des"];
+const labelBulan = (iso: string, thn = false) => BLN[Number(iso.slice(5, 7)) - 1] + (thn ? " " + iso.slice(2, 4) : "");
+
+/** Deretan tombol bulan Jan–Des per tahun; titik hijau = ada data. */
+function PilihBulan({ bln, pilih, setPilih }: { bln: Bulan[]; pilih: string; setPilih: (b: string) => void }) {
+  const ada = new Set(bln.filter(b => b.order != null || b.omzet != null || b.leads != null).map(b => b.bulan));
+  const awal = Number((bln[0]?.bulan ?? bulanIni()).slice(0, 4));
+  const kini = bulanIni();
+  const tahun = Array.from({ length: Number(kini.slice(0, 4)) - awal + 1 }, (_, i) => awal + i);
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const el = ref.current?.querySelector<HTMLElement>(".pill.on");
+    if (el && ref.current) ref.current.scrollTo({ left: el.offsetLeft - ref.current.clientWidth / 2 + el.clientWidth / 2, behavior: "smooth" });
+  }, [pilih, bln.length]);
+  return (
+    <div className="bulan" ref={ref}>
+      {tahun.map(t => [
+        <span className="thn" key={"t" + t}>{t}</span>,
+        ...BLN.map((_, i) => {
+          const iso = `${t}-${String(i + 1).padStart(2, "0")}-01`;
+          if (iso > kini) return null;
+          return <button key={iso} className={"pill" + (iso === pilih ? " on" : "") + (ada.has(iso) ? " ada" : "")} onClick={() => setPilih(iso)}>{BLN[i]}</button>;
+        }),
+      ])}
+    </div>
+  );
+}
 const TABS = ["Ringkasan", "Iklan", "Konten", "Lead", "Kompetitor", "Keputusan"] as const;
 type Tab = (typeof TABS)[number];
 
@@ -48,6 +75,7 @@ export default function App() {
   const [peran, setPeran] = useState<string | null>(null);
   const [d, setD] = useState<Data>(kosong);
   const [tab, setTab] = useState<Tab>("Ringkasan");
+  const [bulanPilih, setBulanPilih] = useState(bulanIni());
   const [pesan, setPesan] = useState("");
   const [tema, setTema] = useState(() => document.documentElement.dataset.theme || "dark");
   function gantiTema() {
@@ -74,6 +102,7 @@ export default function App() {
       q("kompetitor", "prioritas"), q("follower_log", "tanggal"), q("sumber_lead", "tanggal", false),
       q("ceo_keputusan", "tanggal", false), q("harga_kompetitor", "tanggal_cek", false),
       q("catatan_ceo", "dibuat_pada", false), q("riset_log", "id", false),
+      q("crm_harian", "tanggal"), q("keuangan_bulanan", "bulan"),
     ]);
     setPeran(p.data?.peran ?? null);
     const k = Object.keys(kosong) as (keyof Data)[];
@@ -81,13 +110,18 @@ export default function App() {
   }, [session]);
   useEffect(() => { muat(); }, [muat]);
 
-  const o = useMemo(() => ringkasOrder(d.target), [d.target]);
+  const bln = useMemo(() => bulanan(d.target, d.crm, d.keu), [d.target, d.crm, d.keu]);
+  const targetGabung = useMemo(() => bln.filter(b => b.order != null || b.omzet != null).map(b => ({
+    bulan: b.bulan, order_aktual: b.order, omzet_aktual: b.omzet,
+    target_order: d.target.find(t => t.bulan === b.bulan)?.target_order ?? 100,
+  })), [bln, d.target]);
+  const o = useMemo(() => ringkasOrder(targetGabung), [targetGabung]);
   const k = useMemo(() => kampanyeTerbaru(d.kampanye), [d.kampanye]);
   const c = useMemo(() => ringkasKonten(d.ig), [d.ig]);
   const f = useMemo(() => ringkasFollowers(d.followers), [d.followers]);
   const l = useMemo(() => ringkasLead(d.lead), [d.lead]);
-  const sinyal = useMemo(() => buatSinyal(o, k, c, l, f), [o, k, c, l, f]);
-  useReveal(tab, d);
+  const sinyal = useMemo(() => buatSinyal(o, k, c, l, f, bln), [o, k, c, l, f, bln]);
+  useReveal(tab + bulanPilih, d);
 
   async function tulis(tabel: string, baris: Row, upsert = false) {
     const r = upsert ? await supabase.from(tabel).upsert(baris) : await supabase.from(tabel).insert(baris);
@@ -108,14 +142,19 @@ export default function App() {
   const catatan = d.catatan[0];
   const riset = d.riset[0];
 
-  // 6 bulan terakhir untuk tren order (bulan kosong tetap ditampilkan).
-  const tren = Array.from({ length: 6 }, (_, i) => {
-    const t = new Date(); t.setDate(1); t.setMonth(t.getMonth() - (5 - i));
+  // Bulan terpilih + pembanding bulan sebelumnya.
+  const pilih: Bulan | undefined = bln.find(b => b.bulan === bulanPilih);
+  const idxP = bln.findIndex(b => b.bulan === bulanPilih);
+  const sblm = idxP > 0 ? bln[idxP - 1] : undefined;
+  const beda = (a?: number | null, b?: number | null) => (a != null && b ? ((a - b) / b) * 100 : null);
+  const berjalan = bulanPilih === bulanIni();
+  // 12 bulan yang berakhir di bulan terpilih (untuk grafik tren).
+  const jendela = Array.from({ length: 12 }, (_, i) => {
+    const t = new Date(bulanPilih + "T00:00:00"); t.setMonth(t.getMonth() - (11 - i));
     const iso = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-01`;
-    const row = d.target.find(x => x.bulan === iso);
-    return { label: t.toLocaleDateString("id-ID", { month: "short" }), nilai: row?.order_aktual ?? null };
+    return { iso, b: bln.find(x => x.bulan === iso) };
   });
-  const kartuOrder = o.kini ?? o.terakhir;
+  const pilihBulan = <PilihBulan bln={bln} pilih={bulanPilih} setPilih={setBulanPilih} />;
 
   return (
     <div className="wrap">
@@ -135,8 +174,8 @@ export default function App() {
       <main key={tab}>
       {tab === "Ringkasan" && (<>
         <Suspense fallback={null}><Maskot3D /></Suspense>
-        <span className="badge">{namaBulan(bulanIni()).toUpperCase()}</span>
-        <h1><Pecah>Halo,</Pecah> <span><Pecah jeda={300}>CEO.</Pecah></span></h1>
+        <span className="badge">{namaBulan(bulanPilih).toUpperCase()}{berjalan ? " · berjalan" : ""}</span>
+        <h1><Pecah>Halo,</Pecah> <span className="aksen"><Pecah jeda={300}>CEO.</Pecah></span></h1>
         <p className="lead">{sinyal.filter(s => s.level === "merah").length
           ? `${sinyal.filter(s => s.level === "merah").length} hal butuh perhatianmu hari ini.`
           : "Tidak ada yang darurat. Fokus ke peluang di bawah."}</p>
@@ -147,15 +186,30 @@ export default function App() {
           `${sinyal.length} sinyal hari ini`,
         ]} />
 
-        <div className="grid g4" style={{ marginTop: 34 }}>
+        {pilihBulan}
+        <div className="grid g4" style={{ marginTop: 18 }}>
           <div className="tile">
-            <small>Order {kartuOrder ? namaBulan(kartuOrder.bulan) : ""}</small>
-            <div className="big"><Hitung nilai={kartuOrder?.order_aktual} /><span className="dari">/{kartuOrder?.target_order ?? 100}</span></div>
-            <div className={"sub " + ((o.perubahan ?? 0) < 0 ? "warn" : "good")}>
-              {o.kini ? (o.laju?.kurang ? `kurang ${o.laju.kurang} · ${o.laju.sisaHari} hari lagi` : "target tercapai") :
-                `${namaBulan(bulanIni())} belum diisi${o.perubahan != null ? ` · ${pct(o.perubahan, 0)} vs bln lalu` : ""}`}
+            <small>Order {namaBulan(bulanPilih)}</small>
+            <div className="big"><Hitung nilai={pilih?.order} /><span className="dari">/100</span></div>
+            <div className={"sub " + ((beda(pilih?.order, sblm?.order) ?? 0) < 0 && !berjalan ? "warn" : "good")}>
+              {pilih?.order == null ? "belum ada data" : berjalan && o.laju ? (o.laju.kurang ? `kurang ${o.laju.kurang} · butuh ${o.laju.perluPerHari.toFixed(1).replace(".", ",")}/hari` : "target tercapai")
+                : `${pct(beda(pilih.order, sblm?.order), 0)} vs ${sblm ? labelBulan(sblm.bulan) : "—"}`}
             </div>
-            <div className="bar"><i style={{ width: Math.min(100, ((kartuOrder?.order_aktual ?? 0) / (kartuOrder?.target_order ?? 100)) * 100) + "%" }} /></div>
+            <div className="sub">sumber: {pilih?.sumberOrder ?? "—"}</div>
+            <div className="bar"><i style={{ width: Math.min(100, (pilih?.order ?? 0)) + "%" }} /></div>
+          </div>
+          <div className="tile">
+            <small>Omzet {namaBulan(bulanPilih)}</small>
+            <div className="big"><Hitung nilai={pilih?.omzet} format={rpSingkat} /></div>
+            <div className="sub">{pilih?.omzet == null ? "belum ada rekap keuangan" : `${pct(beda(pilih.omzet, sblm?.omzet), 0)} vs ${sblm ? labelBulan(sblm.bulan) : "—"} · target Rp100 jt`}</div>
+            {pilih?.laba != null && <div className="sub">laba {rpSingkat(pilih.laba)} · margin {Math.round((pilih.margin ?? 0) * 100)}%</div>}
+            <div className="bar"><i style={{ width: Math.min(100, ((pilih?.omzet ?? 0) / 1e8) * 100) + "%" }} /></div>
+          </div>
+          <div className="tile">
+            <small>Lead CRM {namaBulan(bulanPilih)}</small>
+            <div className="big"><Hitung nilai={pilih?.leads} format={n => num(Math.round(n))} /></div>
+            <div className="sub">{pilih?.leads == null ? "belum ada data CRM" : `closing ${pilih.closing} · rate ${Math.round((pilih.konversi ?? 0) * 100)}%`}</div>
+            <div className="sub">{pilih?.brand.map(x => `${x.nama.split(" ")[0]} ${x.leads}`).join(" · ")}</div>
           </div>
           <div className="tile">
             <small>Iklan Meta · {k.periode ?? "periode"}</small>
@@ -163,17 +217,14 @@ export default function App() {
             <div className="sub">{k.aktif.length} aktif · {k.tujuan.map(t => `${t.label} ${Math.round(t.porsi * 100)}%`).join(" · ")}</div>
             <div className="sub">{rp(k.cpl)}/lead · data {tglPendek(k.diambil)}</div>
           </div>
-          <div className="tile">
-            <small>Followers</small>
-            <div className="big"><Hitung nilai={f.total} format={n => num(Math.round(n))} /></div>
-            <div className="sub">{f.total == null ? "menunggu Metricool" : `${f.akun.length} akun`} · target 50.000</div>
-            <div className="bar"><i style={{ width: Math.min(100, ((f.total ?? 0) / 50000) * 100) + "%" }} /></div>
+        </div>
+
+        <div className="grid g2b" style={{ marginTop: 14 }}>
+          <div className="tile"><small>Order 12 bulan · klik batang untuk pindah bulan</small>
+            <Tren rapat data={jendela.map(j => ({ label: labelBulan(j.iso), kunci: j.iso, nilai: j.b?.order ?? null }))} target={100} aktif={bulanPilih} onPilih={setBulanPilih} />
           </div>
-          <div className="tile">
-            <small>Omzet {kartuOrder ? namaBulan(kartuOrder.bulan) : ""}</small>
-            <div className="big"><Hitung nilai={kartuOrder?.omzet_aktual} format={rpSingkat} /></div>
-            <div className="sub">target Rp100 jt</div>
-            <div className="bar"><i style={{ width: Math.min(100, ((kartuOrder?.omzet_aktual ?? 0) / 1e8) * 100) + "%" }} /></div>
+          <div className="tile"><small>Omzet 12 bulan (juta Rp)</small>
+            <Tren rapat data={jendela.map(j => ({ label: labelBulan(j.iso), kunci: j.iso, nilai: j.b?.omzet != null ? Math.round(j.b.omzet / 1e6) : null }))} target={100} aktif={bulanPilih} onPilih={setBulanPilih} />
           </div>
         </div>
 
@@ -188,10 +239,10 @@ export default function App() {
             </div>
           </div>
           <div className="tile">
-            <small>Order 6 bulan terakhir</small>
-            <Tren data={tren} target={100} />
+            <small>Lead vs closing 12 bulan (CRM)</small>
+            <Duo rapat data={jendela.map(j => ({ label: labelBulan(j.iso), a: j.b?.leads ?? 0, b: j.b?.closing ?? 0 }))} />
             {isCeo && (<>
-              <small style={{ display: "block", marginTop: 18 }}>Catat order bulanan</small>
+              <small style={{ display: "block", marginTop: 18 }}>Koreksi order bulanan (kalau beda dari CRM)</small>
               <Form onSubmit={v => tulis("ceo_target", { bulan: v.bulan, target_order: 100, order_aktual: Number(v.order), omzet_aktual: v.omzet ? Number(v.omzet) : null, target_omzet: 100000000 }, true)}
                 fields={[{ n: "bulan", type: "date", def: bulanIni() }, { n: "order", type: "number", p: "Order" }, { n: "omzet", type: "number", p: "Omzet Rp", opt: true }]} />
             </>)}
@@ -283,7 +334,33 @@ export default function App() {
       </>)}
 
       {tab === "Lead" && (<>
-        <h2>Sumber lead</h2><p className="sec">Satu baris per chat masuk. Ini satu-satunya cara membuktikan kanal mana yang benar-benar menghasilkan order.</p>
+        <h2>Lead & closing</h2>
+        <p className="sec">Dari CRM (Rekap Leads & Closing Admin) · {namaBulan(bulanPilih)}</p>
+        {pilihBulan}
+        {pilih?.leads != null ? (<>
+          <div className="grid g3" style={{ marginTop: 18 }}>
+            <div className="tile"><small>Lead masuk</small><div className="big"><Hitung nilai={pilih.leads} /></div>
+              <div className="sub">{pct(beda(pilih.leads, sblm?.leads), 0)} vs {sblm ? labelBulan(sblm.bulan) : "—"} · {(pilih.leads / Math.max(1, pilih.hari.length)).toFixed(1).replace(".", ",")}/hari aktif</div></div>
+            <div className="tile"><small>Closing</small><div className="big"><Hitung nilai={pilih.closing} /></div>
+              <div className="sub">{pct(beda(pilih.closing, sblm?.closing), 0)} vs {sblm ? labelBulan(sblm.bulan) : "—"}</div></div>
+            <div className="tile"><small>Closing rate</small><div className="big"><Hitung nilai={(pilih.konversi ?? 0) * 100} format={n => Math.round(n) + "%"} /></div>
+              <div className="sub">{sblm?.konversi != null ? `${labelBulan(sblm.bulan)} ${Math.round(sblm.konversi * 100)}%` : "—"}</div></div>
+          </div>
+          <div className="grid g2" style={{ marginTop: 14 }}>
+            <div className="tile"><small>Harian {namaBulan(bulanPilih)}</small>
+              <Duo rapat data={pilih.hari.map(h => ({ label: h.tanggal.slice(8), a: h.leads, b: h.closing }))} />
+            </div>
+            <div className="tile"><small>Per brand</small>
+              <table><thead><tr><th>Brand</th><th>Lead</th><th>Closing</th><th>Rate</th></tr></thead><tbody>
+                {pilih.brand.map(x => <tr key={x.nama}><td>{x.nama}</td><td>{x.leads}</td><td>{x.closing}</td>
+                  <td className={x.leads && x.closing / x.leads >= (pilih.konversi ?? 0) ? "good" : "warn"}>{x.leads ? Math.round(x.closing / x.leads * 100) + "%" : "—"}</td></tr>)}
+              </tbody></table>
+              <div style={{ marginTop: 16 }}><Donat data={pilih.brand.map(x => ({ label: x.nama, nilai: x.closing }))} format={n => n + " closing"} /></div>
+            </div>
+          </div>
+        </>) : <Kosong>Belum ada data CRM untuk {namaBulan(bulanPilih)}. Rekap admin tersedia mulai September 2026.</Kosong>}
+
+        <h2>Kanal asal lead</h2><p className="sec">CRM belum mencatat kanal. Isi di sini (atau tambahkan kolom sumber di rekap admin) untuk membuktikan TikTok/IG/iklan mana yang menghasilkan order.</p>
         <div className="grid g2">
           <div className="tile"><small>Lead per sumber</small>
             {l.total ? <Batang data={l.sumber.map(s => ({ label: s.label, nilai: s.lead, catatan: `closing ${Math.round(s.rasio * 100)}%` }))} format={num} />
