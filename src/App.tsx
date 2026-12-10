@@ -113,11 +113,11 @@ export default function App() {
   // Tarik data CRM & Sosmed Hub (Firebase) — otomatis kalau sebelumnya sudah pernah login (sesi Firebase tersimpan di browser).
   const [sinkronJalan, setSinkronJalan] = useState("");
   const [formLogin, setFormLogin] = useState("");
-  const sinkron = useCallback(async (apa: "crm" | "sosmed", otomatis = false, kred?: { email: string; sandi: string }) => {
+  const sinkron = useCallback(async (apa: "crm" | "sosmed" | "rekap", otomatis = false, kred?: { email: string; sandi: string }) => {
     setSinkronJalan(apa);
     try {
       const m = await import("./sinkron");
-      const hasil = await (apa === "crm" ? m.sinkronCRM(otomatis, kred) : m.sinkronSosmed(otomatis, kred));
+      const hasil = await (apa === "crm" ? m.sinkronCRM(otomatis, kred) : apa === "rekap" ? m.sinkronRekap(otomatis, kred) : m.sinkronSosmed(otomatis, kred));
       localStorage.setItem("sinkron-" + apa, "1");
       setFormLogin("");
       if (!otomatis) setPesan(hasil);
@@ -128,6 +128,7 @@ export default function App() {
   }, [muat]);
   useEffect(() => {
     if (!session || peran !== "ceo") return;
+    if (localStorage.getItem("sinkron-rekap")) sinkron("rekap", true);
     if (localStorage.getItem("sinkron-crm")) sinkron("crm", true);
     if (localStorage.getItem("sinkron-sosmed")) sinkron("sosmed", true);
   }, [session, peran, sinkron]);
@@ -288,27 +289,28 @@ export default function App() {
             <small>Sumber data</small>
             <div className="grid g3" style={{ marginTop: 14 }}>
               {[
-                { k: "rekap", nama: "Rekap keuangan", ket: "rekap.pembimbingmu.com · order, omzet, fee, piutang", oto: true },
+                { k: "rekap", nama: "Rekap keuangan", ket: "rekap.pembimbingmu.com · order, omzet, fee, piutang", oto: false },
                 { k: "crm", nama: "CRM Ananta", ket: "anantaacademycrm · order per sumber lead & paket", oto: false },
                 { k: "sosmed", nama: "Sosmed Hub", ket: "sosmedpembimbingmu · followers & konten", oto: false },
               ].map(x => {
                 const log = d.sinkron.find(y => y.sumber === x.k);
-                const kapan = x.k === "rekap" ? d.keu.map(y => y.diperbarui).sort().slice(-1)[0] : log?.terakhir;
+                const kapan = log?.terakhir ?? (x.k === "rekap" ? d.keu.map(y => y.diperbarui).sort().slice(-1)[0] : undefined);
+                const pernah = !!log || !!localStorage.getItem("sinkron-" + x.k);
                 return <div key={x.k}><b>{x.nama}</b><p className="sub">{x.ket}</p>
                   <p className="sub">{kapan ? `terakhir ${tglPendek(kapan)}${log?.jumlah ? ` · ${log.jumlah} data` : ""}` : "belum pernah ditarik"}</p>
                   {x.oto ? <p className="sub">ditarik oleh Claude · minta "tarik ulang rekap"</p> :
                     formLogin === x.k ? (
                       <form className="login-sumber" onSubmit={e => {
                         e.preventDefault(); const f = new FormData(e.currentTarget);
-                        sinkron(x.k as "crm" | "sosmed", false, { email: String(f.get("email")), sandi: String(f.get("sandi")) });
+                        sinkron(x.k as "crm" | "sosmed" | "rekap", false, { email: String(f.get("email")), sandi: String(f.get("sandi")) });
                       }}>
                         <input name="email" type="email" required placeholder="email akun aplikasi" autoComplete="username" />
                         <input name="sandi" type="password" required placeholder="password" autoComplete="current-password" />
                         <div><button className="pill garis" disabled={!!sinkronJalan}>{sinkronJalan === x.k ? "Menarik..." : "Masuk & tarik"}</button>
                           <button type="button" className="pill" onClick={() => setFormLogin("")}>Batal</button></div>
                       </form>) :
-                    <button className="pill garis" disabled={!!sinkronJalan} onClick={() => kapan ? sinkron(x.k as "crm" | "sosmed") : setFormLogin(x.k)}>
-                      {sinkronJalan === x.k ? "Menarik..." : kapan ? "Tarik ulang" : "Hubungkan (email & password)"}</button>}
+                    <button className="pill garis" disabled={!!sinkronJalan} onClick={() => pernah ? sinkron(x.k as "crm" | "sosmed" | "rekap") : setFormLogin(x.k)}>
+                      {sinkronJalan === x.k ? "Menarik..." : pernah ? "Tarik ulang" : "Hubungkan (email & password)"}</button>}
                 </div>;
               })}
             </div>

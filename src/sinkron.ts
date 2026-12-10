@@ -96,3 +96,74 @@ export async function sinkronSosmed(otomatis = false, kred?: Kred): Promise<stri
     return `Sosmed Hub: ${unik.length} data followers, ${kon.length} konten ✓`;
   } catch (e) { throw new Error(pesanError(e)); }
 }
+
+// ── Rekap keuangan (rekap.pembimbingmu.com, Supabase milik aplikasi rekap) ──
+// Kunci "anon" di bawah adalah kunci publik yang memang dimuat aplikasi rekap di browser.
+const REKAP_URL = "https://rekap.pembimbingmu.com/iwrkxcrte";
+const REKAP_ANON = "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJyb2xlIjoiYW5vbiIsImlzcyI6InN1cGFiYXNlIiwiaWF0IjoxNzY2NTA5MjAwLCJleHAiOjE5MjQyNzU2MDB9.cqDb83fDDyhIxgfuE4h92vNTSFUUU-e9l4M-G3QyqvY";
+let rekapKlien: any = null;
+
+function kelompok(t: string | null): string {
+  t = (t || "lainnya").trim().toLowerCase();
+  if (/jurnal|artikel|paper|papper|manuscript/.test(t)) return "jurnal";
+  if (t.includes("sidang")) return "sidang";
+  if (/satuan|sesi|pertemuan/.test(t)) return "satuan";
+  if (t.startsWith("bab") || t.includes("sub bab")) return "per_bab";
+  if (/tugas|makalah|ppt|praktikum/.test(t)) return "tugas";
+  if (/revisi|rapi|plagiasi|parafrase|ai detector/.test(t)) return "revisi";
+  if (t.startsWith("paket_")) return t.slice(6);
+  return "lainnya";
+}
+
+async function ambilSemua(k: any, tabel: string, kolom: string) {
+  const out: any[] = [];
+  for (let i = 0; ; i += 1000) {
+    const r = await k.from(tabel).select(kolom).range(i, i + 999);
+    if (r.error) throw r.error;
+    out.push(...r.data);
+    if (r.data.length < 1000) return out;
+  }
+}
+
+/** Rekap keuangan: omzet, fee, DP, piutang, rincian layanan per bulan (tanpa nama pelanggan). */
+export async function sinkronRekap(otomatis = false, kred?: Kred): Promise<string> {
+  try {
+    const { createClient } = await import("@supabase/supabase-js");
+    rekapKlien ??= createClient(REKAP_URL, REKAP_ANON, { auth: { storageKey: "rekap-auth", persistSession: true, autoRefreshToken: true } });
+    const k = rekapKlien;
+    if (kred) {
+      const r = await k.auth.signInWithPassword({ email: kred.email.trim(), password: kred.sandi });
+      if (r.error) throw new Error(/invalid/i.test(r.error.message) ? "invalid-credential" : r.error.message);
+    } else {
+      const s = await k.auth.getSession();
+      if (!s.data.session) throw new Error(otomatis ? "belum-login" : "perlu-login");
+    }
+    const mo = await ambilSemua(k, "mitra_orders", "tanggal_start,created_at,type_order,total_pembayaran,fee_freelance,total_dp,kekurangan,status_pelunasan");
+    const ff = await ambilSemua(k, "franchise_finances", "tanggal_closing_order,total_payment_cust");
+    type Agr = { n: number; omzet: number; fee: number; dp: number; piutang: number; belum: number; tipe: Record<string, [number, number]>; fn: number; fo: number };
+    const agg = new Map<string, Agr>();
+    const ambil = (m: string) => { let a = agg.get(m); if (!a) agg.set(m, a = { n: 0, omzet: 0, fee: 0, dp: 0, piutang: 0, belum: 0, tipe: {}, fn: 0, fo: 0 }); return a; };
+    for (const r of mo) {
+      const m = String(r.tanggal_start || r.created_at || "").slice(0, 7);
+      if (!/^\d{4}-\d{2}$/.test(m)) continue;
+      const a = ambil(m), bayar = Number(r.total_pembayaran || 0);
+      a.n++; a.omzet += bayar; a.fee += Number(r.fee_freelance || 0); a.dp += Number(r.total_dp || 0);
+      if (r.status_pelunasan === "belum_lunas") { a.piutang += Number(r.kekurangan || 0); a.belum++; }
+      const t = (a.tipe[kelompok(r.type_order)] ??= [0, 0]); t[0]++; t[1] += bayar;
+    }
+    for (const r of ff) {
+      const m = String(r.tanggal_closing_order || "").slice(0, 7);
+      if (!agg.has(m)) continue;
+      const a = ambil(m); a.fn++; a.fo += Number(r.total_payment_cust || 0);
+    }
+    const kini = new Date().toISOString();
+    const baris = [...agg.entries()].map(([m, a]) => ({
+      bulan: m + "-01", omzet_order: a.omzet, fee_freelance: a.fee, jumlah_order: a.n, dp_masuk: a.dp, piutang: a.piutang,
+      order_belum_lunas: a.belum, order_franchise: a.fn, omzet_franchise: a.fo, sumber: "rekap.pembimbingmu.com", diperbarui: kini,
+      rincian: Object.fromEntries(Object.entries(a.tipe).sort((x, y) => y[1][1] - x[1][1]).map(([l, v]) => [l, [v[0], Math.round(v[1] / 1000)]])),
+    }));
+    if (baris.length) { const r = await supabase.from("keuangan_bulanan").upsert(baris, { onConflict: "bulan" }); if (r.error) throw r.error; }
+    await supabase.from("sinkron_log").upsert({ sumber: "rekap", terakhir: kini, jumlah: mo.length });
+    return `Rekap: ${mo.length} order, ${baris.length} bulan diperbarui ✓`;
+  } catch (e) { throw new Error(pesanError(e)); }
+}
