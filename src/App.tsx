@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
 import {
@@ -7,6 +7,8 @@ import {
 } from "./logic";
 import { Batang, Donat, Tren } from "./charts";
 import { Hitung, useReveal, Kursor, Progres, Marquee, Pecah } from "./motion";
+
+const Maskot3D = lazy(() => import("./Maskot3D"));
 
 type Data = Record<"target" | "kampanye" | "ig" | "kompetitor" | "followers" | "lead" | "keputusan" | "harga" | "catatan" | "riset", Row[]>;
 const kosong: Data = { target: [], kampanye: [], ig: [], kompetitor: [], followers: [], lead: [], keputusan: [], harga: [], catatan: [], riset: [] };
@@ -132,6 +134,7 @@ export default function App() {
 
       <main key={tab}>
       {tab === "Ringkasan" && (<>
+        <Suspense fallback={null}><Maskot3D /></Suspense>
         <span className="badge">{namaBulan(bulanIni()).toUpperCase()}</span>
         <h1><Pecah>Halo,</Pecah> <span><Pecah jeda={300}>CEO.</Pecah></span></h1>
         <p className="lead">{sinyal.filter(s => s.level === "merah").length

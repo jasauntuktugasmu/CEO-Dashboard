@@ -199,3 +199,10 @@ tbody tr[data-rv].in{transform:none}
   .marquee .jalur,.sg.merah i,.badge:before{animation:none}
   h1{transform:none}
 }
+
+/* Maskot 3D di hero Ringkasan */
+main{position:relative}
+.maskot{position:absolute;right:0;top:-70px;width:min(40vw,500px);height:420px;pointer-events:none;z-index:0;animation:muncul 1.2s .2s backwards}
+.maskot canvas{width:100%!important;height:100%!important;display:block}
+main>*:not(.maskot){position:relative;z-index:1}
+@media(max-width:900px){.maskot{position:relative;right:auto;top:auto;width:100%;height:280px;margin:-10px 0 -20px}}
