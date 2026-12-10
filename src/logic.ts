@@ -55,26 +55,45 @@ export function ringkasOrder(target: Row[]) {
   return { urut, kini, terakhir, sebelum, perubahan, laju };
 }
 
-/* ---------- IKLAN: hanya snapshot terbaru per kampanye ---------- */
+/* ---------- IKLAN: hanya batch snapshot TERBARU, dipisah per tujuan ---------- */
+const SATUAN: Record<string, string> = { Lead: "lead", Traffic: "kunjungan", "Chat WA": "chat" };
+export function satuanHasil(tujuan: string) { return SATUAN[tujuan] ?? "hasil"; }
 export function kampanyeTerbaru(snap: Row[]) {
+  const diambil = snap.map(k => String(k.diambil_pada)).sort().slice(-1)[0] ?? null;
+  // Satu tarikan = semua baris yang diambil dalam 10 menit dari tarikan terakhir.
+  const batas = diambil ? new Date(diambil).getTime() - 10 * 60 * 1000 : 0;
   const peta = new Map<string, Row>();
   for (const s of snap) {
+    if (new Date(s.diambil_pada).getTime() < batas) continue;
     const k = s.kampanye_id || s.kampanye;
     const ada = peta.get(k);
     if (!ada || String(s.diambil_pada) > String(ada.diambil_pada)) peta.set(k, s);
   }
-  const daftar = [...peta.values()].sort((a, b) => Number(b.biaya) - Number(a.biaya));
+  const daftar = [...peta.values()].filter(k => Number(k.biaya) > 0).sort((a, b) => Number(b.biaya) - Number(a.biaya));
+  const periode = daftar[0]?.periode ?? null;
   const biaya = daftar.reduce((a, k) => a + Number(k.biaya || 0), 0);
-  const lead = daftar.reduce((a, k) => a + Number(k.hasil || 0), 0);
-  const cpl = lead ? biaya / lead : null;
-  const berlead = daftar.filter(k => k.hasil > 0);
+  const jum = (xs: Row[], f: string) => xs.reduce((a, k) => a + Number(k[f] || 0), 0);
+  const tujuan = [...new Set(daftar.map(k => k.tujuan || "Lainnya"))].map(t => {
+    const xs = daftar.filter(k => (k.tujuan || "Lainnya") === t);
+    const b = jum(xs, "biaya"), h = jum(xs, "hasil");
+    return { label: t, satuan: satuanHasil(t), jumlah: xs.length, aktif: xs.filter(k => k.status === "Aktif").length,
+      biaya: b, hasil: h, perHasil: h ? b / h : null, klik: jum(xs, "klik_link") || jum(xs, "klik"), porsi: biaya ? b / biaya : 0 };
+  }).sort((a, b) => b.biaya - a.biaya);
+  const leadK = daftar.filter(k => k.tujuan === "Lead");
+  const biayaLead = jum(leadK, "biaya");
+  const lead = jum(leadK, "hasil");
+  const cpl = lead ? biayaLead / lead : null;
+  const berlead = leadK.filter(k => k.hasil > 0);
   const termurah = [...berlead].sort((a, b) => a.biaya_per_hasil - b.biaya_per_hasil)[0] ?? null;
   const termahal = [...berlead].sort((a, b) => b.biaya_per_hasil - a.biaya_per_hasil)[0] ?? null;
   const aktif = daftar.filter(k => k.status === "Aktif");
-  const diambil = daftar.map(k => k.diambil_pada).sort().slice(-1)[0] ?? null;
-  // Kampanye yang dijeda padahal lebih murah dari rata-rata: kandidat dihidupkan lagi.
+  // Kampanye lead yang dijeda padahal lebih murah dari rata-rata: kandidat dihidupkan lagi.
   const jedaMurah = berlead.filter(k => k.status !== "Aktif" && cpl && k.biaya_per_hasil < cpl);
-  return { daftar, biaya, lead, cpl, termurah, termahal, aktif, diambil, jedaMurah };
+  // Kampanye lead yang sudah keluar uang tapi 0 lead.
+  const bocor = leadK.filter(k => !k.hasil && Number(k.biaya) >= 50000);
+  // Rata-rata per hasil untuk tiap tujuan, untuk kolom "vs rata²".
+  const rataTujuan = Object.fromEntries(tujuan.map(t => [t.label, t.perHasil]));
+  return { daftar, biaya, biayaLead, lead, cpl, termurah, termahal, aktif, diambil, jedaMurah, bocor, tujuan, periode, rataTujuan };
 }
 
 /* ---------- KONTEN ---------- */
@@ -152,6 +171,9 @@ export function buatSinyal(o: ReturnType<typeof ringkasOrder>, k: ReturnType<typ
   else if (o.laju && o.laju.kurang > 0) s.push({ level: o.laju.perluPerHari > 4 ? "merah" : "kuning", judul: `Butuh ${o.laju.perluPerHari.toFixed(1).replace(".", ",")} order/hari`, isi: `Kurang ${o.laju.kurang} order lagi dalam ${o.laju.sisaHari} hari untuk tembus target.` });
   if (o.perubahan != null && o.perubahan < -5) s.push({ level: "kuning", judul: `Order ${namaBulan(o.terakhir!.bulan)} turun ${Math.abs(o.perubahan).toFixed(0)}%`, isi: `${o.terakhir!.order_aktual} order, sebelumnya ${o.sebelum!.order_aktual}. Cek apakah lead turun atau closing yang turun.` });
   if (k.jedaMurah.length) s.push({ level: "hijau", judul: "Kampanye murah sedang dijeda", isi: `${k.jedaMurah.map(x => `${x.kampanye} (${rp(x.biaya_per_hasil)}/lead)`).slice(0, 2).join(", ")} lebih murah dari rata-rata ${rp(k.cpl)}. Pertimbangkan dihidupkan lagi.`, tab: "Iklan" });
+  if (k.bocor.length) s.push({ level: "merah", judul: "Iklan lead keluar uang tanpa lead", isi: `${k.bocor.map(x => `${x.kampanye} (${rp(x.biaya)})`).slice(0, 2).join(", ")}: 0 lead tercatat pixel. Cek form/pixel di landing page atau matikan.`, tab: "Iklan" });
+  const tr = k.tujuan.find(t => t.label === "Traffic"), ld = k.tujuan.find(t => t.label === "Lead");
+  if (tr && tr.aktif && (!ld || !ld.aktif || tr.biaya > ld.biaya)) s.push({ level: "kuning", judul: `${Math.round(tr.porsi * 100)}% anggaran iklan ke Traffic`, isi: `${rp(tr.biaya)} untuk ${num(tr.hasil)} kunjungan profil (${rp(tr.perHasil)}/kunjungan). Kunjungan bukan lead: pastikan bio/link WA jelas, lalu bandingkan order masuk dengan periode iklan lead.`, tab: "Iklan" });
   if (k.termurah && k.termahal && k.termahal.biaya_per_hasil > k.termurah.biaya_per_hasil * 2) s.push({ level: "kuning", judul: "Selisih biaya per lead besar", isi: `Termahal ${rp(k.termahal.biaya_per_hasil)} (${k.termahal.kampanye}) vs termurah ${rp(k.termurah.biaya_per_hasil)}. Pindahkan anggaran ke pola yang murah.`, tab: "Iklan" });
   const edu = c.tipe.find(t => t.label === "Edukasi"), promo = c.tipe.find(t => t.label === "Promo");
   if (edu && promo && edu.rata > promo.rata * 1.5) s.push({ level: "hijau", judul: `Edukasi ${(edu.rata / promo.rata).toFixed(1).replace(".", ",")}× lebih kuat dari promo`, isi: `Rata-rata ${Math.round(edu.rata)} vs ${Math.round(promo.rata)} ${c.metrik}. Promo sebaiknya ditempel di konten edukasi, bukan berdiri sendiri.`, tab: "Konten" });

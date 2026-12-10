@@ -3,9 +3,10 @@ import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
 import {
   type Row, rp, rpSingkat, num, pct, namaBulan, tglPendek, bulanIni, hariIni,
-  ringkasOrder, kampanyeTerbaru, ringkasKonten, ringkasFollowers, ringkasLead, buatSinyal,
+  ringkasOrder, kampanyeTerbaru, satuanHasil, ringkasKonten, ringkasFollowers, ringkasLead, buatSinyal,
 } from "./logic";
 import { Batang, Donat, Tren } from "./charts";
+import { Hitung, useReveal, Kursor, Progres, Marquee, Pecah } from "./motion";
 
 type Data = Record<"target" | "kampanye" | "ig" | "kompetitor" | "followers" | "lead" | "keputusan" | "harga" | "catatan" | "riset", Row[]>;
 const kosong: Data = { target: [], kampanye: [], ig: [], kompetitor: [], followers: [], lead: [], keputusan: [], harga: [], catatan: [], riset: [] };
@@ -84,6 +85,7 @@ export default function App() {
   const f = useMemo(() => ringkasFollowers(d.followers), [d.followers]);
   const l = useMemo(() => ringkasLead(d.lead), [d.lead]);
   const sinyal = useMemo(() => buatSinyal(o, k, c, l, f), [o, k, c, l, f]);
+  useReveal(tab, d);
 
   async function tulis(tabel: string, baris: Row, upsert = false) {
     const r = upsert ? await supabase.from(tabel).upsert(baris) : await supabase.from(tabel).insert(baris);
@@ -115,6 +117,7 @@ export default function App() {
 
   return (
     <div className="wrap">
+      <Progres /><Kursor />
       <nav>
         <div className="logo">Pembimbingmu<b>.</b>ceo</div>
         <div className="tabs">
@@ -130,15 +133,21 @@ export default function App() {
       <main key={tab}>
       {tab === "Ringkasan" && (<>
         <span className="badge">{namaBulan(bulanIni()).toUpperCase()}</span>
-        <h1>Halo, <span>CEO.</span></h1>
+        <h1><Pecah>Halo,</Pecah> <span><Pecah jeda={300}>CEO.</Pecah></span></h1>
         <p className="lead">{sinyal.filter(s => s.level === "merah").length
           ? `${sinyal.filter(s => s.level === "merah").length} hal butuh perhatianmu hari ini.`
           : "Tidak ada yang darurat. Fokus ke peluang di bawah."}</p>
 
+        <Marquee isi={[
+          `Target 100 order / bulan`, `Rp100 juta omzet`, `50K followers`,
+          `Iklan ${k.periode ?? ""}: ${rpSingkat(k.biaya)}`, ...k.tujuan.map(t => `${t.label} ${rp(t.perHasil)}/${t.satuan}`),
+          `${sinyal.length} sinyal hari ini`,
+        ]} />
+
         <div className="grid g4" style={{ marginTop: 34 }}>
           <div className="tile">
             <small>Order {kartuOrder ? namaBulan(kartuOrder.bulan) : ""}</small>
-            <div className="big">{kartuOrder?.order_aktual ?? "—"}<span className="dari">/{kartuOrder?.target_order ?? 100}</span></div>
+            <div className="big"><Hitung nilai={kartuOrder?.order_aktual} /><span className="dari">/{kartuOrder?.target_order ?? 100}</span></div>
             <div className={"sub " + ((o.perubahan ?? 0) < 0 ? "warn" : "good")}>
               {o.kini ? (o.laju?.kurang ? `kurang ${o.laju.kurang} · ${o.laju.sisaHari} hari lagi` : "target tercapai") :
                 `${namaBulan(bulanIni())} belum diisi${o.perubahan != null ? ` · ${pct(o.perubahan, 0)} vs bln lalu` : ""}`}
@@ -146,20 +155,20 @@ export default function App() {
             <div className="bar"><i style={{ width: Math.min(100, ((kartuOrder?.order_aktual ?? 0) / (kartuOrder?.target_order ?? 100)) * 100) + "%" }} /></div>
           </div>
           <div className="tile">
-            <small>Biaya per lead (Meta)</small>
-            <div className="big">{rpSingkat(k.cpl)}</div>
-            <div className="sub">{num(k.lead)} lead · {rpSingkat(k.biaya)} · data {tglPendek(k.diambil)}</div>
-            {k.termurah && <div className="sub good">termurah {rp(k.termurah.biaya_per_hasil)}</div>}
+            <small>Iklan Meta · {k.periode ?? "periode"}</small>
+            <div className="big"><Hitung nilai={k.biaya} format={rpSingkat} /></div>
+            <div className="sub">{k.aktif.length} aktif · {k.tujuan.map(t => `${t.label} ${Math.round(t.porsi * 100)}%`).join(" · ")}</div>
+            <div className="sub">{rp(k.cpl)}/lead · data {tglPendek(k.diambil)}</div>
           </div>
           <div className="tile">
             <small>Followers</small>
-            <div className="big">{f.total == null ? "—" : num(f.total)}</div>
+            <div className="big"><Hitung nilai={f.total} format={n => num(Math.round(n))} /></div>
             <div className="sub">{f.total == null ? "menunggu Metricool" : `${f.akun.length} akun`} · target 50.000</div>
             <div className="bar"><i style={{ width: Math.min(100, ((f.total ?? 0) / 50000) * 100) + "%" }} /></div>
           </div>
           <div className="tile">
             <small>Omzet {kartuOrder ? namaBulan(kartuOrder.bulan) : ""}</small>
-            <div className="big">{rpSingkat(kartuOrder?.omzet_aktual)}</div>
+            <div className="big"><Hitung nilai={kartuOrder?.omzet_aktual} format={rpSingkat} /></div>
             <div className="sub">target Rp100 jt</div>
             <div className="bar"><i style={{ width: Math.min(100, ((kartuOrder?.omzet_aktual ?? 0) / 1e8) * 100) + "%" }} /></div>
           </div>
@@ -200,24 +209,36 @@ export default function App() {
 
       {tab === "Iklan" && (<>
         <h2>Iklan Meta</h2>
-        <p className="sec">{k.daftar.length} kampanye · total {rp(k.biaya)} · {num(k.lead)} lead · rata-rata {rp(k.cpl)}/lead · data per {tglPendek(k.diambil)}</p>
-        <div className="grid g2">
-          <div className="tile"><small>Biaya per lead (makin pendek makin bagus)</small>
-            <Batang balik data={[...k.daftar].filter(x => x.hasil > 0).sort((a, b) => a.biaya_per_hasil - b.biaya_per_hasil)
+        <p className="sec">{k.daftar.length} kampanye berbiaya · {k.periode ?? ""} · total {rp(k.biaya)} · {k.aktif.length} sedang tayang · data per {tglPendek(k.diambil)}</p>
+        <div className="grid g3">
+          {k.tujuan.map(t => (
+            <div className="tile" key={t.label}>
+              <small>{t.label} · {t.jumlah} kampanye{t.aktif ? ` · ${t.aktif} aktif` : ""}</small>
+              <div className="big"><Hitung nilai={t.perHasil ?? 0} format={rp} /></div>
+              <div className="sub">per {t.satuan} · {num(t.hasil)} {t.satuan} dari {rp(t.biaya)}</div>
+              <div className="bar"><i style={{ width: Math.round(t.porsi * 100) + "%" }} /></div>
+              <div className="sub">{Math.round(t.porsi * 100)}% anggaran</div>
+            </div>))}
+        </div>
+        <div className="grid g2" style={{ marginTop: 14 }}>
+          <div className="tile"><small>Biaya per lead · hanya kampanye Lead (makin pendek makin bagus)</small>
+            <Batang balik data={k.daftar.filter(x => x.tujuan === "Lead" && x.hasil > 0).sort((a, b) => a.biaya_per_hasil - b.biaya_per_hasil)
               .map(x => ({ label: x.kampanye, nilai: Number(x.biaya_per_hasil), catatan: x.status === "Aktif" ? "● aktif" : "" }))} format={rpSingkat} />
           </div>
-          <div className="tile"><small>Porsi lead per kampanye</small>
-            <Donat data={k.daftar.filter(x => x.hasil > 0).slice(0, 6).map(x => ({ label: x.kampanye, nilai: Number(x.hasil) }))} format={n => num(n) + " lead"} />
+          <div className="tile"><small>Ke mana uang iklan pergi</small>
+            <Donat data={k.tujuan.map(t => ({ label: t.label, nilai: t.biaya }))} format={rpSingkat} />
           </div>
         </div>
-        <div className="tile" style={{ marginTop: 14 }}><table><thead><tr><th>Kampanye</th><th>Status</th><th>Biaya</th><th>Lead</th><th>Per lead</th><th>vs rata²</th><th>CTR</th></tr></thead><tbody>
+        <div className="tile" style={{ marginTop: 14 }}><table><thead><tr><th>Kampanye</th><th>Tujuan</th><th>Status</th><th>Biaya</th><th>Hasil</th><th>Per hasil</th><th>vs rata² tujuan</th><th>CTR</th></tr></thead><tbody>
           {k.daftar.map(x => {
-            const beda = k.cpl && x.biaya_per_hasil ? ((x.biaya_per_hasil - k.cpl) / k.cpl) * 100 : null;
-            return <tr key={x.id}><td>{x.kampanye}</td><td><span className={"st" + (x.status === "Aktif" ? " a" : "")}>{x.status}</span></td>
-              <td>{rp(x.biaya)}</td><td>{num(x.hasil)}</td><td>{rp(x.biaya_per_hasil)}</td>
+            const r = k.rataTujuan[x.tujuan];
+            const beda = r && x.biaya_per_hasil ? ((x.biaya_per_hasil - r) / r) * 100 : null;
+            return <tr key={x.id}><td>{x.kampanye}</td><td>{x.tujuan}</td><td><span className={"st" + (x.status === "Aktif" ? " a" : "")}>{x.status}</span></td>
+              <td>{rp(x.biaya)}</td><td>{x.hasil ? `${num(x.hasil)} ${satuanHasil(x.tujuan)}` : <span className="warn">0</span>}</td><td>{rp(x.biaya_per_hasil)}</td>
               <td className={beda != null && beda < 0 ? "good" : "warn"}>{pct(beda, 0)}</td><td>{x.ctr}%</td></tr>;
           })}
-        </tbody></table></div>
+        </tbody></table>
+        <p className="sub" style={{ marginTop: 10 }}>Traffic dihitung per kunjungan profil, Chat WA per percakapan dimulai, Lead per lead website (pixel). Ketiganya tidak bisa dibandingkan langsung: yang jadi order dicek di tab Lead.</p></div>
       </>)}
 
       {tab === "Konten" && (<>
