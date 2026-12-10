@@ -1,18 +1,15 @@
-import { useCallback, useEffect, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useMemo, useState, type FormEvent } from "react";
 import type { Session } from "@supabase/supabase-js";
 import { supabase } from "./supabase";
+import {
+  type Row, rp, rpSingkat, num, pct, namaBulan, tglPendek, bulanIni, hariIni,
+  ringkasOrder, kampanyeTerbaru, ringkasKonten, ringkasFollowers, ringkasLead, buatSinyal,
+} from "./logic";
+import { Batang, Donat, Tren } from "./charts";
 
-type Row = Record<string, any>;
-type Data = {
-  target: Row[]; kampanye: Row[]; ig: Row[]; kompetitor: Row[];
-  followers: Row[]; lead: Row[]; keputusan: Row[]; harga: Row[];
-};
-const kosong: Data = { target: [], kampanye: [], ig: [], kompetitor: [], followers: [], lead: [], keputusan: [], harga: [] };
-
-const rp = (n: number | null | undefined) => (n == null ? "—" : "Rp" + Math.round(Number(n)).toLocaleString("id-ID"));
-const num = (n: number | null | undefined) => (n == null ? "—" : Number(n).toLocaleString("id-ID"));
-const bulanIni = () => new Date().toISOString().slice(0, 7) + "-01";
-const TABS = ["Ringkasan", "Iklan", "Instagram", "Kompetitor", "Lead", "Keputusan"] as const;
+type Data = Record<"target" | "kampanye" | "ig" | "kompetitor" | "followers" | "lead" | "keputusan" | "harga" | "catatan" | "riset", Row[]>;
+const kosong: Data = { target: [], kampanye: [], ig: [], kompetitor: [], followers: [], lead: [], keputusan: [], harga: [], catatan: [], riset: [] };
+const TABS = ["Ringkasan", "Iklan", "Konten", "Lead", "Kompetitor", "Keputusan"] as const;
 type Tab = (typeof TABS)[number];
 
 function Login() {
@@ -23,7 +20,8 @@ function Login() {
   async function masuk(e: FormEvent) {
     e.preventDefault(); setBusy(true); setErr("");
     const { error } = await supabase.auth.signInWithPassword({ email, password: pw });
-    if (error) setErr("Email atau kata sandi salah."); setBusy(false);
+    if (error) setErr("Email atau kata sandi salah.");
+    setBusy(false);
   }
   return (
     <div className="center"><form className="box" onSubmit={masuk}>
@@ -35,6 +33,10 @@ function Login() {
       {err && <div className="err">{err}</div>}
     </form></div>
   );
+}
+
+function Kosong({ children }: { children: React.ReactNode }) {
+  return <div className="kosong-box">{children}</div>;
 }
 
 export default function App() {
@@ -52,57 +54,56 @@ export default function App() {
   }, []);
 
   const muat = useCallback(async () => {
-    const q = (t: string, o?: string, asc = true) => {
-      let r = supabase.from(t).select("*");
-      if (o) r = r.order(o, { ascending: asc });
-      return r;
-    };
     const uid = session?.user.id;
     if (!uid) return;
-    const [p, target, kampanye, ig, kompetitor, followers, lead, keputusan, harga] = await Promise.all([
+    const q = (t: string, o: string, asc = true) => supabase.from(t).select("*").order(o, { ascending: asc });
+    const [p, ...r] = await Promise.all([
       supabase.from("profiles").select("peran").eq("id", uid).maybeSingle(),
-      q("ceo_target", "bulan"), q("meta_kampanye_snapshot", "biaya", false), q("ig_postingan", "tanggal"),
-      q("kompetitor", "prioritas", true), q("follower_log", "tanggal"), q("sumber_lead", "tanggal"),
-      q("ceo_keputusan", "tanggal"), q("harga_kompetitor", "tanggal_cek"),
+      q("ceo_target", "bulan"), q("meta_kampanye_snapshot", "diambil_pada"), q("ig_postingan", "tanggal", false),
+      q("kompetitor", "prioritas"), q("follower_log", "tanggal"), q("sumber_lead", "tanggal", false),
+      q("ceo_keputusan", "tanggal", false), q("harga_kompetitor", "tanggal_cek", false),
+      q("catatan_ceo", "dibuat_pada", false), q("riset_log", "id", false),
     ]);
     setPeran(p.data?.peran ?? null);
-    setD({
-      target: target.data ?? [], kampanye: kampanye.data ?? [], ig: ig.data ?? [], kompetitor: kompetitor.data ?? [],
-      followers: followers.data ?? [], lead: lead.data ?? [], keputusan: keputusan.data ?? [], harga: harga.data ?? [],
-    });
+    const k = Object.keys(kosong) as (keyof Data)[];
+    setD(Object.fromEntries(k.map((key, i) => [key, r[i].data ?? []])) as Data);
   }, [session]);
-
   useEffect(() => { muat(); }, [muat]);
 
-  async function simpan(tabel: string, baris: Row) {
-    const { error } = await supabase.from(tabel).insert(baris);
-    setPesan(error ? "Gagal menyimpan: " + error.message : "Tersimpan.");
-    if (!error) muat();
+  const o = useMemo(() => ringkasOrder(d.target), [d.target]);
+  const k = useMemo(() => kampanyeTerbaru(d.kampanye), [d.kampanye]);
+  const c = useMemo(() => ringkasKonten(d.ig), [d.ig]);
+  const f = useMemo(() => ringkasFollowers(d.followers), [d.followers]);
+  const l = useMemo(() => ringkasLead(d.lead), [d.lead]);
+  const sinyal = useMemo(() => buatSinyal(o, k, c, l, f), [o, k, c, l, f]);
+
+  async function tulis(tabel: string, baris: Row, upsert = false) {
+    const r = upsert ? await supabase.from(tabel).upsert(baris) : await supabase.from(tabel).insert(baris);
+    setPesan(r.error ? "Gagal menyimpan: " + r.error.message : "Tersimpan ✓");
+    if (!r.error) muat();
+  }
+  async function ubahStatus(id: number, status: string) {
+    const r = await supabase.from("ceo_keputusan").update({ status }).eq("id", id);
+    setPesan(r.error ? "Gagal: " + r.error.message : "Status diperbarui ✓");
+    if (!r.error) muat();
   }
 
   if (!siap) return null;
   if (!session) return <Login />;
+  const uid = session.user.id;
+  const isCeo = peran === "ceo";
+  const bisaTulis = isCeo || peran === "admin";
+  const catatan = d.catatan[0];
+  const riset = d.riset[0];
 
-  const t = d.target.find(x => x.bulan === bulanIni()) ?? d.target[d.target.length - 1];
-  const labelBulan = t ? new Date(t.bulan).toLocaleDateString("id-ID", { month: "long", year: "numeric" }) : "";
-  const targetOrder = t?.target_order ?? 100;
-  const aktual = t?.order_aktual ?? 0;
-  const totalBiaya = d.kampanye.reduce((a, k) => a + Number(k.biaya), 0);
-  const totalLead = d.kampanye.reduce((a, k) => a + (k.hasil ?? 0), 0);
-  const cpl = totalLead ? totalBiaya / totalLead : null;
-  const terbaik = [...d.kampanye].filter(k => k.hasil > 0).sort((a, b) => a.biaya_per_hasil - b.biaya_per_hasil)[0];
-  const rata = (tipe: string) => {
-    const x = d.ig.filter(p => p.tipe === tipe);
-    return x.length ? x.reduce((a, p) => a + p.likes, 0) / x.length : 0;
-  };
-  const rEdu = rata("Edukasi"), rPromo = rata("Promo"), rInt = rata("Internal");
-  const maks = Math.max(rEdu, rPromo, rInt, 1);
-  const fol = (akun: string, platform: string) =>
-    [...d.followers].filter(f => f.akun === akun && f.platform === platform).sort((a, b) => b.tanggal.localeCompare(a.tanggal))[0];
-  const folTotal = d.followers.length ? [...new Set(d.followers.map(f => f.akun + "|" + f.platform))]
-    .reduce((a, k) => a + (fol(k.split("|")[0], k.split("|")[1])?.followers ?? 0), 0) : null;
-  const sd = d.lead.reduce<Record<string, number>>((a, l) => { a[l.sumber] = (a[l.sumber] ?? 0) + 1; return a; }, {});
-  const bisaTulis = peran === "ceo" || peran === "admin";
+  // 6 bulan terakhir untuk tren order (bulan kosong tetap ditampilkan).
+  const tren = Array.from({ length: 6 }, (_, i) => {
+    const t = new Date(); t.setDate(1); t.setMonth(t.getMonth() - (5 - i));
+    const iso = `${t.getFullYear()}-${String(t.getMonth() + 1).padStart(2, "0")}-01`;
+    const row = d.target.find(x => x.bulan === iso);
+    return { label: t.toLocaleDateString("id-ID", { month: "short" }), nilai: row?.order_aktual ?? null };
+  });
+  const kartuOrder = o.kini ?? o.terakhir;
 
   return (
     <div className="wrap">
@@ -115,95 +116,190 @@ export default function App() {
       </nav>
 
       {!peran && <div className="tile" style={{ marginBottom: 20 }}>Akunmu belum punya peran, jadi data belum bisa dibuka. Minta CEO memberi peran.</div>}
-      {pesan && <div className="sub" style={{ marginBottom: 12 }}>{pesan}</div>}
+      {pesan && <div className="toast">{pesan}</div>}
 
       {tab === "Ringkasan" && (<>
-        <span className="badge">{new Date().toLocaleDateString("id-ID", { month: "long", year: "numeric" }).toUpperCase()}</span>
+        <span className="badge">{namaBulan(bulanIni()).toUpperCase()}</span>
         <h1>Halo, <span>CEO.</span></h1>
-        <div className="grid g4">
-          <div className="tile"><small>Order {labelBulan || "bulan ini"}</small><div className="big">{aktual}</div>
-            <div className="sub">target {targetOrder} / bulan</div>
-            <div className="bar"><i style={{ width: Math.min(100, (aktual / targetOrder) * 100) + "%" }} /></div></div>
-          <div className="tile"><small>Biaya per lead</small><div className="big">{rp(cpl)}</div>
-            <div className="sub good">{terbaik ? "terbaik: " + rp(terbaik.biaya_per_hasil) : ""}</div></div>
-          <div className="tile"><small>Followers (terakhir dicatat)</small><div className="big">{num(folTotal)}</div>
-            <div className="sub">target 50.000</div>
-            <div className="bar"><i style={{ width: Math.min(100, ((folTotal ?? 0) / 50000) * 100) + "%" }} /></div></div>
-          <div className="tile"><small>Omzet {labelBulan || "bulan ini"}</small><div className="big">{rp(t?.omzet_aktual)}</div><div className="sub">target Rp100.000.000</div></div>
+        <p className="lead">{sinyal.filter(s => s.level === "merah").length
+          ? `${sinyal.filter(s => s.level === "merah").length} hal butuh perhatianmu hari ini.`
+          : "Tidak ada yang darurat. Fokus ke peluang di bawah."}</p>
+
+        <div className="grid g4" style={{ marginTop: 34 }}>
+          <div className="tile">
+            <small>Order {kartuOrder ? namaBulan(kartuOrder.bulan) : ""}</small>
+            <div className="big">{kartuOrder?.order_aktual ?? "—"}<span className="dari">/{kartuOrder?.target_order ?? 100}</span></div>
+            <div className={"sub " + ((o.perubahan ?? 0) < 0 ? "warn" : "good")}>
+              {o.kini ? (o.laju?.kurang ? `kurang ${o.laju.kurang} · ${o.laju.sisaHari} hari lagi` : "target tercapai") :
+                `${namaBulan(bulanIni())} belum diisi${o.perubahan != null ? ` · ${pct(o.perubahan, 0)} vs bln lalu` : ""}`}
+            </div>
+            <div className="bar"><i style={{ width: Math.min(100, ((kartuOrder?.order_aktual ?? 0) / (kartuOrder?.target_order ?? 100)) * 100) + "%" }} /></div>
+          </div>
+          <div className="tile">
+            <small>Biaya per lead (Meta)</small>
+            <div className="big">{rpSingkat(k.cpl)}</div>
+            <div className="sub">{num(k.lead)} lead · {rpSingkat(k.biaya)} · data {tglPendek(k.diambil)}</div>
+            {k.termurah && <div className="sub good">termurah {rp(k.termurah.biaya_per_hasil)}</div>}
+          </div>
+          <div className="tile">
+            <small>Followers</small>
+            <div className="big">{f.total == null ? "—" : num(f.total)}</div>
+            <div className="sub">{f.total == null ? "menunggu Metricool" : `${f.akun.length} akun`} · target 50.000</div>
+            <div className="bar"><i style={{ width: Math.min(100, ((f.total ?? 0) / 50000) * 100) + "%" }} /></div>
+          </div>
+          <div className="tile">
+            <small>Omzet {kartuOrder ? namaBulan(kartuOrder.bulan) : ""}</small>
+            <div className="big">{rpSingkat(kartuOrder?.omzet_aktual)}</div>
+            <div className="sub">target Rp100 jt</div>
+            <div className="bar"><i style={{ width: Math.min(100, ((kartuOrder?.omzet_aktual ?? 0) / 1e8) * 100) + "%" }} /></div>
+          </div>
         </div>
-        {peran === "ceo" && (
+
+        <div className="grid g2" style={{ marginTop: 14 }}>
+          <div className="tile">
+            <small>Sinyal untuk diputuskan</small>
+            <div className="sinyal">
+              {sinyal.map((s, i) => (
+                <div key={i} className={"sg " + s.level} onClick={() => s.tab && setTab(s.tab as Tab)}>
+                  <i /><div><b>{s.judul}</b><p>{s.isi}</p></div>
+                </div>))}
+            </div>
+          </div>
+          <div className="tile">
+            <small>Order 6 bulan terakhir</small>
+            <Tren data={tren} target={100} />
+            {isCeo && (<>
+              <small style={{ display: "block", marginTop: 18 }}>Catat order bulanan</small>
+              <Form onSubmit={v => tulis("ceo_target", { bulan: v.bulan, target_order: 100, order_aktual: Number(v.order), omzet_aktual: v.omzet ? Number(v.omzet) : null, target_omzet: 100000000 }, true)}
+                fields={[{ n: "bulan", type: "date", def: bulanIni() }, { n: "order", type: "number", p: "Order" }, { n: "omzet", type: "number", p: "Omzet Rp", opt: true }]} />
+            </>)}
+          </div>
+        </div>
+
+        {isCeo && (
           <div className="tile" style={{ marginTop: 14 }}>
-            <small>Catat order bulanan</small>
-            <Form onSubmit={async v => {
-              const { error } = await supabase.from("ceo_target").upsert({ bulan: v.bulan, target_order: 100, order_aktual: Number(v.order), omzet_aktual: v.omzet ? Number(v.omzet) : null });
-              setPesan(error ? "Gagal menyimpan: " + error.message : "Tersimpan."); if (!error) muat();
-            }} fields={[{ n: "bulan", type: "date", def: bulanIni() }, { n: "order", type: "number", p: "Jumlah order" }, { n: "omzet", type: "number", p: "Omzet Rp (opsional)", opt: true }]} />
+            <small>Catatan riset terakhir {catatan ? "· " + tglPendek(catatan.dibuat_pada) : ""}</small>
+            {catatan ? (<>
+              <p className="isi-catatan">{catatan.ringkasan}</p>
+              {Array.isArray(catatan.rekomendasi) && catatan.rekomendasi.map((r: Row, i: number) => (
+                <div className="dec" key={i}><div className="n">{i + 1}</div><div><b>{r.judul}</b><p>{r.alasan}</p></div></div>))}
+            </>) : <Kosong>Riset otomatis belum berjalan. Setelah tugas terjadwal Senin/Rabu/Jumat 09.30 aktif dengan konektornya, ringkasan muncul di sini.</Kosong>}
+            {riset && <div className="sub" style={{ marginTop: 10 }}>Riset terakhir tercatat: {tglPendek(riset.dijalankan_pada)}</div>}
           </div>)}
-        <h2>Konten</h2><p className="sec">Rata-rata like per tipe postingan.</p>
-        <div className="tile">
-          {[["Edukasi", rEdu], ["Promo", rPromo], ["Internal", rInt]].map(([n, v]) => (
-            <div className="row" key={n as string}><span className="l">{n}</span>
-              <div className="b"><i style={{ width: ((v as number) / maks) * 100 + "%" }}>{Math.round(v as number)}</i></div></div>))}
-        </div>
       </>)}
 
       {tab === "Iklan" && (<>
-        <h2>Iklan Meta</h2><p className="sec">{d.kampanye.length} kampanye, total {rp(totalBiaya)}, {num(totalLead)} lead.</p>
-        <div className="tile"><table><thead><tr><th>Kampanye</th><th>Status</th><th>Biaya</th><th>Lead</th><th>Per lead</th><th>CTR</th></tr></thead><tbody>
-          {d.kampanye.map(k => <tr key={k.id}><td>{k.kampanye}</td><td><span className={"st" + (k.status === "Aktif" ? " a" : "")}>{k.status}</span></td>
-            <td>{rp(k.biaya)}</td><td>{num(k.hasil)}</td><td>{rp(k.biaya_per_hasil)}</td><td>{k.ctr}%</td></tr>)}
-        </tbody></table></div>
-      </>)}
-
-      {tab === "Instagram" && (<>
-        <h2>Instagram</h2><p className="sec">Postingan terbaru dan catatan followers.</p>
-        <div className="tile"><table><thead><tr><th>Tanggal</th><th>Ringkasan</th><th>Tipe</th><th>Like</th><th>Komentar</th></tr></thead><tbody>
-          {[...d.ig].reverse().map(p => <tr key={p.media_id}><td>{p.tanggal}</td><td>{p.ringkasan}</td><td>{p.tipe}</td><td>{p.likes}</td><td>{p.komentar}</td></tr>)}
-        </tbody></table></div>
-        <h2>Catat followers</h2>
-        <div className="tile">
-          <table><thead><tr><th>Akun</th><th>Platform</th><th>Tanggal</th><th>Followers</th></tr></thead><tbody>
-            {[...d.followers].reverse().slice(0, 10).map(f => <tr key={f.id}><td>{f.akun}</td><td>{f.platform}</td><td>{f.tanggal}</td><td>{num(f.followers)}</td></tr>)}
-          </tbody></table>
-          <Form onSubmit={v => simpan("follower_log", { akun: v.akun, platform: v.platform, tanggal: v.tanggal, followers: Number(v.followers), dicatat_oleh: session.user.id })}
-            fields={[{ n: "akun", p: "Akun, mis. pembimbingmu.co" }, { n: "platform", sel: ["instagram", "tiktok"] }, { n: "tanggal", type: "date", def: new Date().toISOString().slice(0, 10) }, { n: "followers", type: "number", p: "Jumlah followers" }]} />
+        <h2>Iklan Meta</h2>
+        <p className="sec">{k.daftar.length} kampanye · total {rp(k.biaya)} · {num(k.lead)} lead · rata-rata {rp(k.cpl)}/lead · data per {tglPendek(k.diambil)}</p>
+        <div className="grid g2">
+          <div className="tile"><small>Biaya per lead (makin pendek makin bagus)</small>
+            <Batang balik data={[...k.daftar].filter(x => x.hasil > 0).sort((a, b) => a.biaya_per_hasil - b.biaya_per_hasil)
+              .map(x => ({ label: x.kampanye, nilai: Number(x.biaya_per_hasil), catatan: x.status === "Aktif" ? "● aktif" : "" }))} format={rpSingkat} />
+          </div>
+          <div className="tile"><small>Porsi lead per kampanye</small>
+            <Donat data={k.daftar.filter(x => x.hasil > 0).slice(0, 6).map(x => ({ label: x.kampanye, nilai: Number(x.hasil) }))} format={n => num(n) + " lead"} />
+          </div>
         </div>
+        <div className="tile" style={{ marginTop: 14 }}><table><thead><tr><th>Kampanye</th><th>Status</th><th>Biaya</th><th>Lead</th><th>Per lead</th><th>vs rata²</th><th>CTR</th></tr></thead><tbody>
+          {k.daftar.map(x => {
+            const beda = k.cpl && x.biaya_per_hasil ? ((x.biaya_per_hasil - k.cpl) / k.cpl) * 100 : null;
+            return <tr key={x.id}><td>{x.kampanye}</td><td><span className={"st" + (x.status === "Aktif" ? " a" : "")}>{x.status}</span></td>
+              <td>{rp(x.biaya)}</td><td>{num(x.hasil)}</td><td>{rp(x.biaya_per_hasil)}</td>
+              <td className={beda != null && beda < 0 ? "good" : "warn"}>{pct(beda, 0)}</td><td>{x.ctr}%</td></tr>;
+          })}
+        </tbody></table></div>
       </>)}
 
-      {tab === "Kompetitor" && (<>
-        <h2>Kompetitor</h2><p className="sec">Yang dipantau.</p>
-        <div className="tile"><table><thead><tr><th>Nama</th><th>Platform</th><th>Catatan</th></tr></thead><tbody>
-          {d.kompetitor.map(k => <tr key={k.id}><td>{k.nama}</td><td>{k.platform}</td><td>{k.catatan}</td></tr>)}
+      {tab === "Konten" && (<>
+        <h2>Konten</h2>
+        <p className="sec">{d.ig.length} postingan · diukur dari <b>{c.metrik}</b>{!c.adaViews && " (views, retensi, dan hook terisi setelah Metricool sinkron)"} · median {num(Math.round(c.med))}</p>
+        <div className="grid g2">
+          <div className="tile"><small>Rata-rata {c.metrik} per tipe</small>
+            <Batang data={c.tipe.map(t => ({ label: t.label, nilai: t.rata, catatan: `(${t.jumlah} post)` }))} format={n => num(Math.round(n))} />
+            <p className="sub" style={{ marginTop: 10 }}>Porsi promo {Math.round(c.porsiPromo * 100)}% dari postingan.</p>
+          </div>
+          <div className="tile"><small>{c.adaViews ? "Porsi views per platform" : "Postingan per platform"}</small>
+            <Donat data={c.platform} format={num} />
+          </div>
+        </div>
+        <div className="grid g2b" style={{ marginTop: 14 }}>
+          <div className="tile win"><small>🏆 Winning: layak diulang</small>
+            {c.winning.length ? c.winning.map(p => (
+              <div className="post" key={p.media_id}><div><b>{p.ringkasan}</b><span className="sub">{p.akun} · {p.tipe} · {tglPendek(p.tanggal)}</span><em>{p.alasan}</em></div><span className="angka">{num(p.skor)}</span></div>
+            )) : <Kosong>Belum ada konten yang jauh di atas median.</Kosong>}
+          </div>
+          <div className="tile lose"><small>⚠ Worst: cek hook 3 detik / ganti sudut</small>
+            {c.worst.length ? c.worst.map(p => (
+              <div className="post" key={p.media_id}><div><b>{p.ringkasan}</b><span className="sub">{p.akun} · {p.tipe} · {tglPendek(p.tanggal)}</span><em>{p.alasan}</em></div><span className="angka warn">{num(p.skor)}</span></div>
+            )) : <Kosong>Belum ada.</Kosong>}
+          </div>
+        </div>
+        <div className="tile" style={{ marginTop: 14 }}><small>Semua postingan</small><table><thead><tr><th>Tanggal</th><th>Konten</th><th>Tipe</th><th>Views</th><th>Like</th><th>Komen</th><th>Simpan</th><th>Hook</th><th>Retensi</th></tr></thead><tbody>
+          {c.urut.map(p => <tr key={p.media_id}><td>{tglPendek(p.tanggal)}</td><td>{p.permalink ? <a href={p.permalink} target="_blank" rel="noreferrer">{p.ringkasan}</a> : p.ringkasan}</td><td>{p.tipe}</td>
+            <td>{num(p.views)}</td><td>{num(p.likes)}</td><td>{num(p.komentar)}</td><td>{num(p.saves)}</td>
+            <td>{p.view_rate != null ? Math.round(p.view_rate) + "%" : "—"}</td><td>{p.retensi != null ? Math.round(p.retensi) + "%" : "—"}</td></tr>)}
         </tbody></table></div>
-        <h2>Harga kompetitor</h2>
-        <div className="tile"><table><thead><tr><th>Kompetitor</th><th>Paket</th><th>Harga</th><th>Dicek</th></tr></thead><tbody>
-          {d.harga.map(h => <tr key={h.id}><td>{h.kompetitor_nama}</td><td>{h.paket}</td><td>{rp(h.harga)}</td><td>{h.tanggal_cek}</td></tr>)}
-        </tbody></table>
-          {bisaTulis && <Form onSubmit={v => simpan("harga_kompetitor", { kompetitor_nama: v.nama, paket: v.paket, harga: Number(v.harga), tanggal_cek: v.tanggal, dicatat_oleh: session.user.id })}
-            fields={[{ n: "nama", p: "Nama kompetitor" }, { n: "paket", p: "Paket" }, { n: "harga", type: "number", p: "Harga (Rp)" }, { n: "tanggal", type: "date", def: new Date().toISOString().slice(0, 10) }]} />}
+        <h2>Followers</h2>
+        <div className="tile">
+          {f.akun.length ? <Batang data={f.akun.map(a => ({ label: `${a.akun} (${a.platform})`, nilai: a.followers, catatan: a.naik != null ? `${a.naik >= 0 ? "+" : ""}${a.naik}` : "" }))} format={num} />
+            : <Kosong>Belum ada catatan. Metricool (IG pembimbingmu.co) sedang sinkron, atau isi manual di bawah.</Kosong>}
+          <Form onSubmit={v => tulis("follower_log", { akun: v.akun, platform: v.platform, tanggal: v.tanggal, followers: Number(v.followers), dicatat_oleh: uid })}
+            fields={[{ n: "akun", p: "Akun, mis. pembimbingmu.co" }, { n: "platform", sel: ["instagram", "tiktok"] }, { n: "tanggal", type: "date", def: hariIni() }, { n: "followers", type: "number", p: "Followers" }]} />
         </div>
       </>)}
 
       {tab === "Lead" && (<>
-        <h2>Sumber lead</h2><p className="sec">Catat dari mana tiap lead datang. Ini yang menjawab kenapa TikTok naik.</p>
-        <div className="tile">
-          <div className="sub" style={{ marginBottom: 10 }}>{Object.entries(sd).map(([s, n]) => `${s}: ${n}`).join(" · ") || "Belum ada catatan."}</div>
-          <table><thead><tr><th>Tanggal</th><th>Sumber</th><th>Konten</th><th>Status</th><th>Nilai</th></tr></thead><tbody>
-            {[...d.lead].reverse().slice(0, 30).map(l => <tr key={l.id}><td>{l.tanggal}</td><td>{l.sumber}</td><td>{l.konten}</td><td>{l.status}</td><td>{rp(l.nilai)}</td></tr>)}
+        <h2>Sumber lead</h2><p className="sec">Satu baris per chat masuk. Ini satu-satunya cara membuktikan kanal mana yang benar-benar menghasilkan order.</p>
+        <div className="grid g2">
+          <div className="tile"><small>Lead per sumber</small>
+            {l.total ? <Batang data={l.sumber.map(s => ({ label: s.label, nilai: s.lead, catatan: `closing ${Math.round(s.rasio * 100)}%` }))} format={num} />
+              : <Kosong>Belum ada catatan lead. Minta admin mengisi form di bawah setiap ada chat baru.</Kosong>}
+          </div>
+          <div className="tile"><small>Nilai closing per sumber</small>
+            {l.sumber.some(s => s.nilai) ? <Donat data={l.sumber.filter(s => s.nilai).map(s => ({ label: s.label, nilai: s.nilai }))} format={rpSingkat} />
+              : <Kosong>Isi nilai saat status Closing supaya terlihat kanal paling menguntungkan.</Kosong>}
+          </div>
+        </div>
+        <div className="tile" style={{ marginTop: 14 }}>
+          {bisaTulis && <Form onSubmit={v => tulis("sumber_lead", { tanggal: v.tanggal, sumber: v.sumber, konten: v.konten || null, status: v.status, nilai: v.nilai ? Number(v.nilai) : null, dicatat_oleh: uid })}
+            fields={[{ n: "tanggal", type: "date", def: hariIni() }, { n: "sumber", sel: ["TikTok", "IG organik", "Iklan Meta", "Teman/referral", "Google", "Lainnya"] }, { n: "konten", p: "Dari konten apa? (opsional)", opt: true }, { n: "status", sel: ["Lead", "Closing", "Batal"] }, { n: "nilai", type: "number", p: "Nilai Rp", opt: true }]} />}
+          <table style={{ marginTop: 10 }}><thead><tr><th>Tanggal</th><th>Sumber</th><th>Konten</th><th>Status</th><th>Nilai</th></tr></thead><tbody>
+            {d.lead.slice(0, 30).map(x => <tr key={x.id}><td>{tglPendek(x.tanggal)}</td><td>{x.sumber}</td><td>{x.konten ?? "—"}</td><td>{x.status}</td><td>{rp(x.nilai)}</td></tr>)}
           </tbody></table>
-          {bisaTulis && <Form onSubmit={v => simpan("sumber_lead", { tanggal: v.tanggal, sumber: v.sumber, konten: v.konten, status: v.status, nilai: v.nilai ? Number(v.nilai) : null, dicatat_oleh: session.user.id })}
-            fields={[{ n: "tanggal", type: "date", def: new Date().toISOString().slice(0, 10) }, { n: "sumber", sel: ["IG organik", "TikTok", "Iklan Meta", "Teman/referral", "Lainnya"] }, { n: "konten", p: "Konten pemicu (opsional)", opt: true }, { n: "status", sel: ["Lead", "Closing", "Batal"] }, { n: "nilai", type: "number", p: "Nilai Rp (opsional)", opt: true }]} />}
+        </div>
+      </>)}
+
+      {tab === "Kompetitor" && (<>
+        <h2>Kompetitor</h2><p className="sec">Diurutkan dari prioritas tertinggi.</p>
+        <div className="grid g3">
+          {d.kompetitor.map(x => {
+            const h = d.harga.filter(y => y.kompetitor_nama?.toLowerCase() === x.nama.toLowerCase());
+            return <div className="tile" key={x.id}><small>#{x.prioritas ?? "-"} · {x.platform}</small><h4>{x.nama}</h4>
+              <p className="sub">{x.catatan || "—"}</p>
+              <div className="sub" style={{ marginTop: 8 }}>{h.length ? h.slice(0, 3).map(y => `${y.paket}: ${rp(y.harga)}`).join(" · ") : "Harga belum dicatat"}</div>
+              {x.url && <a className="sub" href={x.url} target="_blank" rel="noreferrer">buka profil ↗</a>}</div>;
+          })}
+        </div>
+        <div className="tile" style={{ marginTop: 14 }}><small>Catat harga kompetitor</small>
+          {bisaTulis ? <Form onSubmit={v => tulis("harga_kompetitor", { kompetitor_nama: v.nama, paket: v.paket, harga: Number(v.harga), tanggal_cek: v.tanggal, catatan: v.catatan || null, dicatat_oleh: uid })}
+            fields={[{ n: "nama", sel: d.kompetitor.map(x => x.nama) }, { n: "paket", p: "Paket, mis. Bimbingan Bab 1-3" }, { n: "harga", type: "number", p: "Harga Rp" }, { n: "tanggal", type: "date", def: hariIni() }, { n: "catatan", p: "Catatan", opt: true }]} />
+            : <p className="sub">Hanya CEO dan admin.</p>}
         </div>
       </>)}
 
       {tab === "Keputusan" && (<>
-        <h2>Keputusan</h2><p className="sec">Catatan keputusan CEO dan siapa yang mengerjakan.</p>
-        {peran !== "ceo" ? <div className="tile">Hanya CEO yang bisa membuka bagian ini.</div> : (
-          <div className="tile"><table><thead><tr><th>Tanggal</th><th>Keputusan</th><th>Alasan</th><th>PJ</th><th>Tenggat</th><th>Status</th></tr></thead><tbody>
-            {[...d.keputusan].reverse().map(k => <tr key={k.id}><td>{k.tanggal}</td><td>{k.judul}</td><td>{k.alasan}</td><td>{k.penanggung_jawab}</td><td>{k.tenggat ?? "—"}</td><td>{k.status}</td></tr>)}
-          </tbody></table>
-            <Form onSubmit={v => simpan("ceo_keputusan", { tanggal: v.tanggal, judul: v.judul, alasan: v.alasan, penanggung_jawab: v.pj, tenggat: v.tenggat || null })}
-              fields={[{ n: "tanggal", type: "date", def: new Date().toISOString().slice(0, 10) }, { n: "judul", p: "Keputusan" }, { n: "alasan", p: "Alasan", opt: true }, { n: "pj", p: "Penanggung jawab", opt: true }, { n: "tenggat", type: "date", opt: true }]} />
+        <h2>Keputusan</h2><p className="sec">Apa yang diputuskan, siapa yang mengerjakan, kapan tenggatnya.</p>
+        {!isCeo ? <div className="tile">Hanya CEO yang bisa membuka bagian ini.</div> : (
+          <div className="tile">
+            <Form onSubmit={v => tulis("ceo_keputusan", { tanggal: v.tanggal, judul: v.judul, alasan: v.alasan || null, penanggung_jawab: v.pj || null, tenggat: v.tenggat || null, status: "Berjalan" })}
+              fields={[{ n: "tanggal", type: "date", def: hariIni() }, { n: "judul", p: "Keputusan" }, { n: "alasan", p: "Alasan", opt: true }, { n: "pj", p: "PJ: admin / sosmed / ops", opt: true }, { n: "tenggat", type: "date", opt: true }]} />
+            {d.keputusan.length ? d.keputusan.map(x => {
+              const telat = x.tenggat && x.status !== "Selesai" && x.tenggat < hariIni();
+              return <div className="dec" key={x.id}><div className={"n" + (x.status === "Selesai" ? " ok" : telat ? " bad" : "")}>{x.status === "Selesai" ? "✓" : "•"}</div>
+                <div style={{ flex: 1 }}><b>{x.judul}</b><p>{x.alasan}</p>
+                  <p className="sub">{x.penanggung_jawab ?? "tanpa PJ"} · tenggat {tglPendek(x.tenggat)} {telat && <span className="warn">· terlambat</span>}</p></div>
+                {x.status !== "Selesai" && <button className="pill" onClick={() => ubahStatus(x.id, "Selesai")}>Tandai selesai</button>}</div>;
+            }) : <Kosong>Belum ada keputusan. Ambil dari "Sinyal untuk diputuskan" di Ringkasan.</Kosong>}
           </div>)}
       </>)}
     </div>
@@ -217,12 +313,12 @@ function Form({ fields, onSubmit }: { fields: Field[]; onSubmit: (v: Record<stri
       e.preventDefault();
       const fd = new FormData(e.currentTarget);
       const v: Record<string, string> = {};
-      fields.forEach(f => (v[f.n] = String(fd.get(f.n) ?? "")));
+      fields.forEach(x => (v[x.n] = String(fd.get(x.n) ?? "")));
       onSubmit(v); e.currentTarget.reset();
     }}>
-      {fields.map(f => f.sel
-        ? <select key={f.n} name={f.n}>{f.sel.map(o => <option key={o}>{o}</option>)}</select>
-        : <input key={f.n} name={f.n} type={f.type ?? "text"} placeholder={f.p} defaultValue={f.def} required={!f.opt} />)}
+      {fields.map(x => x.sel
+        ? <select key={x.n} name={x.n}>{x.sel.map(o => <option key={o}>{o}</option>)}</select>
+        : <input key={x.n} name={x.n} type={x.type ?? "text"} placeholder={x.p} defaultValue={x.def} required={!x.opt} />)}
       <button className="cta">Simpan</button>
     </form>
   );
