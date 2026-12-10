@@ -46,6 +46,14 @@ export default function App() {
   const [d, setD] = useState<Data>(kosong);
   const [tab, setTab] = useState<Tab>("Ringkasan");
   const [pesan, setPesan] = useState("");
+  const [tema, setTema] = useState(() => document.documentElement.dataset.theme || "dark");
+  function gantiTema() {
+    const t = tema === "dark" ? "light" : "dark";
+    document.documentElement.dataset.theme = t;
+    localStorage.setItem("tema", t);
+    setTema(t);
+  }
+  useEffect(() => { if (!pesan) return; const t = setTimeout(() => setPesan(""), 2500); return () => clearTimeout(t); }, [pesan]);
 
   useEffect(() => {
     supabase.auth.getSession().then(({ data }) => { setSession(data.session); setSiap(true); });
@@ -111,6 +119,7 @@ export default function App() {
         <div className="logo">Pembimbingmu<b>.</b>ceo</div>
         <div className="tabs">
           {TABS.map(x => <button key={x} className={"pill" + (tab === x ? " on" : "")} onClick={() => { setTab(x); setPesan(""); }}>{x}</button>)}
+          <button className="pill tema" onClick={gantiTema} title="Ganti tema">{tema === "dark" ? "☀" : "☾"}</button>
           <button className="pill" onClick={() => supabase.auth.signOut()}>Keluar</button>
         </div>
       </nav>
@@ -118,6 +127,7 @@ export default function App() {
       {!peran && <div className="tile" style={{ marginBottom: 20 }}>Akunmu belum punya peran, jadi data belum bisa dibuka. Minta CEO memberi peran.</div>}
       {pesan && <div className="toast">{pesan}</div>}
 
+      <main key={tab}>
       {tab === "Ringkasan" && (<>
         <span className="badge">{namaBulan(bulanIni()).toUpperCase()}</span>
         <h1>Halo, <span>CEO.</span></h1>
@@ -302,6 +312,7 @@ export default function App() {
             }) : <Kosong>Belum ada keputusan. Ambil dari "Sinyal untuk diputuskan" di Ringkasan.</Kosong>}
           </div>)}
       </>)}
+      </main>
     </div>
   );
 }

@@ -24,7 +24,7 @@ export function Donat({ data, format = (n: number) => String(n) }: { data: { lab
   return (
     <div className="donat">
       <svg viewBox="0 0 200 200" width="180" height="180">
-        <circle cx="100" cy="100" r={r} fill="none" stroke="rgba(255,255,255,.06)" strokeWidth="26" />
+        <circle cx="100" cy="100" r={r} fill="none" stroke="var(--soft2)" strokeWidth="26" />
         {data.map((d, i) => {
           const pj = (d.nilai / total) * c;
           const el = <circle key={d.label} cx="100" cy="100" r={r} fill="none" stroke={WARNA[i % WARNA.length]} strokeWidth="26"
